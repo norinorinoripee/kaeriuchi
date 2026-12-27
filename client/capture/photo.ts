@@ -1,4 +1,5 @@
 import { fitWithin, type Size } from "@/domain/capture/geometry";
+import { jpegSize } from "@/domain/capture/jpeg-size";
 
 /**
  * 撮影の写真（U3）。画面を開いている間だけメモリに置く。IndexedDB・キャッシュ・ファイルには書かない（U3-PRIV-1）。
@@ -6,6 +7,15 @@ import { fitWithin, type Size } from "@/domain/capture/geometry";
  */
 
 export const PHOTO_MAX_SIDE = 2048;
+
+/**
+ * これより大きい写真（Android の2億画素など）は、img で読む。createImageBitmap は元の大きさのまま展開し、
+ * 2億画素で約 1GB 使うが、img なら Chrome が縮めながら読む（約 100MB）。
+ * これより小さい写真では、createImageBitmap のほうが少ない（2026-12-27 に測定）
+ */
+const HUGE_PIXELS = 100_000_000;
+/** 大きさを読むのに見る、ファイルの先頭の長さ */
+const HEAD_BYTES = 256 * 1024;
 
 export interface Photo extends Size {
   canvas: HTMLCanvasElement;
@@ -22,25 +32,68 @@ export async function loadPhoto(
   file: Blob,
   maxSide = PHOTO_MAX_SIDE,
 ): Promise<Photo> {
-  let bitmap: ImageBitmap;
+  const source = await decode(file);
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  } catch {
-    throw new PhotoError();
-  }
-  try {
-    const size = fitWithin(bitmap, maxSide);
+    const size = fitWithin(source, maxSide);
     const canvas = document.createElement("canvas");
     canvas.width = size.width;
     canvas.height = size.height;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new PhotoError();
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bitmap, 0, 0, size.width, size.height);
+    ctx.drawImage(source.image, 0, 0, size.width, size.height);
     return { canvas, ...size };
   } finally {
-    bitmap.close();
+    source.close();
   }
+}
+
+interface Source extends Size {
+  image: CanvasImageSource;
+  close: () => void;
+}
+
+async function decode(file: Blob): Promise<Source> {
+  const head = await file.slice(0, HEAD_BYTES).arrayBuffer();
+  const size = jpegSize(new Uint8Array(head));
+  if (size && size.width * size.height > HUGE_PIXELS) return decodeImg(file);
+  try {
+    const b = await createImageBitmap(file, { imageOrientation: "from-image" });
+    return {
+      image: b,
+      width: b.width,
+      height: b.height,
+      close: () => b.close(),
+    };
+  } catch {
+    // メモリが足りずに展開できなかったときも、縮めながら読めることがある
+    return decodeImg(file);
+  }
+}
+
+/** 向きは、img が写真の情報どおりに直す */
+function decodeImg(file: Blob): Promise<Source> {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  const close = () => {
+    img.src = "";
+    URL.revokeObjectURL(url);
+  };
+  return new Promise((resolve, reject) => {
+    img.onload = () =>
+      resolve({
+        image: img,
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+        close,
+      });
+    img.onerror = () => {
+      img.onload = img.onerror = null;
+      close();
+      reject(new PhotoError());
+    };
+    img.src = url;
+  });
 }
 
 /** 写真を捨てる（キャンバスの中身を消して、大きさを 0 にする） */
