@@ -58,6 +58,7 @@ export async function forward(event: ReceiptEvent) {
       },
       {
         support: need("SUPPORT_EMAIL"),
+        to: need("FORWARD_TO"),
         async receivedTimes() {
           const page = await s3.send(
             new ListObjectsV2Command({ Bucket, Prefix }),

@@ -4,6 +4,7 @@ import { DAILY_LIMIT, type ForwardDeps, forward } from "./forward";
 import { forwardedMessage } from "./message";
 
 const support = "support@kaeriuchi.example.jp";
+const to = "operator@example.com";
 const text = (
   raw: string | Uint8Array,
   verdicts: { spam?: string; dmarc?: string } = {},
@@ -11,6 +12,7 @@ const text = (
   Buffer.from(
     forwardedMessage(typeof raw === "string" ? Buffer.from(raw) : raw, {
       support,
+      to,
       verdicts,
     }),
   ).toString("latin1");
@@ -45,6 +47,7 @@ describe("転送する形に書き直す", () => {
     expect(decode(head)).toContain(
       `From: かえりうち問い合わせ <${support}>\r\n`,
     );
+    expect(head).toContain(`\r\nTo: <${to}>\r\n`);
     expect(head).toContain('Reply-To: "Parent" <parent@example.com>\r\n');
     expect(decode(head)).toContain("Subject: こんにちは\r\n");
     expect(head).toContain('Content-Type: multipart/mixed;\r\n\tboundary="b"');
@@ -92,6 +95,7 @@ describe("転送", () => {
   const now = Date.UTC(2026, 11, 28);
   const deps = (times: number[] | null) => ({
     support,
+    to,
     now: () => now,
     receivedTimes: vi.fn(async () => times),
     read: vi.fn(async () => Buffer.from("From: a@example.com\r\n\r\nhi")),

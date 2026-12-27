@@ -36,7 +36,7 @@ function split(raw: string): { headers: string[]; body: string } {
 
 export function forwardedMessage(
   original: Uint8Array,
-  options: { support: string; verdicts: Verdicts },
+  options: { support: string; to: string; verdicts: Verdicts },
 ): Uint8Array {
   const { headers, body } = split(Buffer.from(original).toString("latin1"));
   const kept: string[] = [];
@@ -62,7 +62,8 @@ export function forwardedMessage(
     .join("\r\n ");
   const lines = [
     `From: ${encoded("かえりうち問い合わせ")} <${options.support}>`,
-    `To: <${options.support}>`,
+    // 送れる相手を運営者だけにした権限（infra/cdk/lib/mail.ts）に、ヘッダーの宛先も合わせる
+    `To: <${options.to}>`,
     ...(replyTo ? [`Reply-To: ${replyTo}`] : []),
     `Subject: ${subject}`,
     ...kept,

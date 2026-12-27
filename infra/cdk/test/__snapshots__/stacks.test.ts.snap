@@ -1776,7 +1776,10 @@ exports[`β版の構成 > スナップショット：mail 1`] = `
               "Sid": "CountSupportMail",
             },
             {
-              "Action": "ses:SendEmail",
+              "Action": [
+                "ses:SendEmail",
+                "ses:SendRawEmail",
+              ],
               "Condition": {
                 "ForAllValues:StringEquals": {
                   "ses:Recipients": [
