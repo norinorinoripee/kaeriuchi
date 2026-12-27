@@ -24,7 +24,7 @@ flowchart LR
 | アプリ | Lambda Web Functions（arm64・2GB・待ち時間 60秒）。Next.js の standalone をそのまま動かす。使われているときだけ動き、同時に動く箱は最大3つ（費用の歯止め） |
 | 入口 | CloudFront。画面と API は毎回アプリに聞き（家庭の記録を残さない）、名前に中身の印が入った部品（`/_next/static/`）だけ覚えさせる。Lambda は CloudFront が署名した通信だけを受ける |
 | 保存先 | DynamoDB の2つの表（使った分だけの料金）。保存時の暗号化は AWS の鍵（無料）。7日のうちのどの時点にも戻せるバックアップ・削除保護 |
-| 家庭の分け方 | アプリは、ログインした保護者の ID を印に付けて `FamilyRole` になってから `Records` を読み書きする。印とちがう家庭の行は AWS が断る（U8-SEC-4） |
+| 家庭の分け方 | アプリは、ログインした保護者の ID を印に付けて `FamilyRole` になってから `Records` を読み書きする。印とちがう家庭の行は AWS が断る（U8-SEC-4）。本物の AWS では `scripts/check-family-isolation.mjs` で確かめる（同じ決まりの一時的なロールと、うその家庭2つを使う。Issue 41 の手順9） |
 | ログ | CloudWatch Logs（30日） |
 | 攻撃への備え | CloudFront に無料で付く Shield Standard、接続元ごとの回数の制限、同時に動く箱の上限。WAF はなし（β版） |
 
