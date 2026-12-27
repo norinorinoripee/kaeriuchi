@@ -64,8 +64,9 @@ async function route(request: Request, { params }: Ctx): Promise<NextResponse> {
       }
       case "POST delete": {
         auth.requireRecentAuth(session);
-        await sync.markAccountDeleted(g);
+        // 先にアカウントに印を付ける。記録の印が途中で止まっても、7日たてば毎日の削除で全部消える
         await auth.deleteAccount(session);
+        await sync.markAccountDeleted(g);
         const res = ok({});
         clearSessionCookie(res, ctx.config);
         return res;

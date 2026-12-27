@@ -29,8 +29,8 @@ export default defineConfig({
       exclude: [
         "**/*.test.ts",
         "**/*-suite.ts",
-        // Postgres の保存先は、テスト用のデータベースがあるときだけ数える（CI では必ずある）
-        ...(process.env.TEST_DATABASE_URL ? [] : ["**/postgres.ts"]),
+        // DynamoDB の保存先は、手元で動かす DynamoDB があるときだけ数える（CI では必ずある）
+        ...(process.env.TEST_DYNAMODB_ENDPOINT ? [] : ["**/dynamo.ts"]),
       ],
       thresholds: { lines: 90, functions: 90, branches: 90, statements: 90 },
     },

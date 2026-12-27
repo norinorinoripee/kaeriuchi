@@ -10,7 +10,7 @@
 AI-DLC（AI-Driven Development Lifecycle）で開発しています。
 
 - Inception：完了
-- Construction：**U1 基盤・プロフィール**を作成済み。**U2 AI 基盤**を作成中（AI を呼ぶ土台。画面はまだ変わらない）
+- Construction：U1〜U8 を作成済み。β版の初めてのデプロイの準備中
 
 進み具合は [aidlc-docs/aidlc-state.md](aidlc-docs/aidlc-state.md) を見てください。
 
@@ -38,11 +38,17 @@ pnpm build
 node scripts/start-standalone.mjs
 ```
 
-Docker で動かすとき：
+DynamoDB につないだテストも動かすとき（Docker が要ります。ふだんは要りません。CI では必ず動きます）：
 
 ```bash
-docker compose up --build
+docker run --rm -d -p 8000:8000 amazon/dynamodb-local:3.3.0
 ```
+
+```bash
+TEST_DYNAMODB_ENDPOINT=http://127.0.0.1:8000 pnpm test
+```
+
+本番は AWS の Lambda・CloudFront・DynamoDB です（[docs/deploy.md](docs/deploy.md)）。
 
 ## チェック
 

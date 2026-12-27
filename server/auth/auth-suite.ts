@@ -9,7 +9,7 @@ import {
 import type { AuthStore } from "./store";
 import { DAY, MINUTE } from "./tokens";
 
-/** ログインの共通のテスト（U8-TEST-1）。メモリと Postgres の両方で同じテストを通す */
+/** ログインの共通のテスト（U8-TEST-1）。メモリと DynamoDB の両方で同じテストを通す */
 
 const UA_IPAD =
   "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";

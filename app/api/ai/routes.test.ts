@@ -109,9 +109,11 @@ describe("POST /api/ai/analyze", () => {
 
   it("本番の環境では、ログインしていなければ動かさない", async () => {
     process.env.APP_ENV = "production";
-    process.env.SYNC_STORE = "postgres";
-    process.env.DATABASE_URL = "postgres://app@db.example/kaeriuchi";
-    process.env.DATABASE_CA_FILE = "/etc/ssl/rds.pem";
+    process.env.SYNC_STORE = "dynamo";
+    process.env.DYNAMO_AUTH_TABLE = "auth";
+    process.env.DYNAMO_RECORDS_TABLE = "records";
+    process.env.DYNAMO_FAMILY_ROLE_ARN =
+      "arn:aws:iam::123456789012:role/family";
     process.env.AUTH_PROVIDER = "native";
     process.env.MAIL_FROM = "login@example.jp";
     process.env.OPERATOR_NAME = "運営者";
@@ -126,8 +128,9 @@ describe("POST /api/ai/analyze", () => {
       "AUTH_PROVIDER",
       "APP_URL",
       "MAIL_FROM",
-      "DATABASE_URL",
-      "DATABASE_CA_FILE",
+      "DYNAMO_AUTH_TABLE",
+      "DYNAMO_RECORDS_TABLE",
+      "DYNAMO_FAMILY_ROLE_ARN",
       "OPERATOR_NAME",
       "SUPPORT_EMAIL",
     ])

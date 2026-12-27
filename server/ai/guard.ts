@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { cookieName, readCookie } from "@/server/auth/http";
+import { cookieName, drain, readCookie } from "@/server/auth/http";
 import { getAuth } from "@/server/auth/registry";
 import type { StoredSession } from "@/server/auth/store";
 import { type Config, getConfig } from "@/server/config";
@@ -134,6 +134,16 @@ export async function guard(
   request: Request,
   route: AiRoute,
   deps: GuardDeps = {},
+): Promise<GuardResult | NextResponse> {
+  const r = await check(request, route, deps);
+  if (r instanceof NextResponse) await drain(request);
+  return r;
+}
+
+async function check(
+  request: Request,
+  route: AiRoute,
+  deps: GuardDeps,
 ): Promise<GuardResult | NextResponse> {
   const requestId = crypto.randomUUID();
   const config = deps.config ?? getConfig();

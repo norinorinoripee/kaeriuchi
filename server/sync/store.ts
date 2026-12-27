@@ -1,7 +1,7 @@
 import type { SyncEntity } from "@/shared/schemas";
 
 /**
- * 同期の保存先（U8・nfr-design.md §3）。本番は Postgres、開発とテストはメモリ（NFR-I2）。
+ * 同期の保存先（U8・nfr-design.md §3）。本番は DynamoDB、開発とテストはメモリ（NFR-I2）。
  * どの操作も、1人の保護者の記録の中だけで行う（U8-SEC-4）。
  */
 
@@ -49,11 +49,16 @@ export interface SyncTx {
 }
 
 export interface SyncStore {
-  /** 保護者ごとに順番に行う（同じ保護者の同期が重なっても、通し番号の順に見える） */
+  /**
+   * 保護者ごとに順番に行う（同じ保護者の同期が重なっても、通し番号の順に見える）。
+   * ほかの書き込みと重なると、fn をもう一度最初から呼ぶことがある（fn の中で、ほかのことをしない）
+   */
   transaction<T>(
     guardianId: string,
     fn: (tx: SyncTx) => Promise<T>,
   ): Promise<T>;
+  /** その家庭の記録を、すべて本当に消す */
+  deleteFamily(guardianId: string): Promise<void>;
   /**
    * 削除の印を付けた日が beforeDay 以前の記録と、作った日が reportBeforeDay 以前の報告・採点し直しを、
    * 本当に消す。消した数を返す（U8-PRIV-2）

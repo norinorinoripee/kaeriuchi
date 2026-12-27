@@ -31,8 +31,8 @@ interface SyncStore {
 }
 ```
 
-- すべてのメソッドは `guardianId` を必ず受け取り、実装の中でもその保護者のデータだけを触る（Postgres なら、行ごとのアクセス制御（RLS）も合わせて使う）。
-- 実装の候補：`MemorySyncStore`（テスト用）、`PostgresSyncStore`（Drizzle ORM。最初の実装の想定）、`DynamoSyncStore`（AWS を選んだとき）。
+- すべてのメソッドは `guardianId` を必ず受け取り、実装の中でもその保護者のデータだけを触る（DynamoDB では、AWS の権限でもその家庭の行だけに絞る）。
+- 実装の候補：`MemorySyncStore`（テスト用）、`DynamoSyncStore`（本番）。
 - 同期の方式は「変更の記録の受け渡し」（push と pull）にする。特定のサービスのリアルタイム同期の機能には頼らない。
 
 ## 2. AuthProvider（ログイン）
@@ -65,7 +65,7 @@ interface Session { guardianId: string; deviceId: string; expiresAt: string }
 | 環境変数 | 例 |
 |---|---|
 | `AI_PROVIDER` | `mock` / `bedrock` / `anthropic` |
-| `SYNC_STORE` | `memory` / `postgres` / `dynamo` |
+| `SYNC_STORE` | `memory` / `dynamo` |
 | `AUTH_PROVIDER` | `dev` / `authjs` / `cognito` / `supabase` |
 
-`docker compose up` だけで、Mock の AI、ローカルの Postgres、開発用のログインを使って、全機能が動くようにします。
+`pnpm dev` だけで、Mock の AI、メモリの保存先、開発用のログインを使って、全機能が動くようにします。

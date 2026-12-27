@@ -1,0 +1,33 @@
+{
+  "auth": {
+    "KeySchema": [
+      { "AttributeName": "pk", "KeyType": "HASH" },
+      { "AttributeName": "sk", "KeyType": "RANGE" }
+    ],
+    "AttributeDefinitions": [
+      { "AttributeName": "pk", "AttributeType": "S" },
+      { "AttributeName": "sk", "AttributeType": "S" }
+    ]
+  },
+  "records": {
+    "KeySchema": [
+      { "AttributeName": "pk", "KeyType": "HASH" },
+      { "AttributeName": "sk", "KeyType": "RANGE" }
+    ],
+    "AttributeDefinitions": [
+      { "AttributeName": "pk", "AttributeType": "S" },
+      { "AttributeName": "sk", "AttributeType": "S" },
+      { "AttributeName": "seq", "AttributeType": "N" }
+    ],
+    "LocalSecondaryIndexes": [
+      {
+        "IndexName": "bySeq",
+        "KeySchema": [
+          { "AttributeName": "pk", "KeyType": "HASH" },
+          { "AttributeName": "seq", "KeyType": "RANGE" }
+        ],
+        "Projection": { "ProjectionType": "ALL" }
+      }
+    ]
+  }
+}

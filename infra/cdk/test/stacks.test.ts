@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
+import { CLIENT_IP_HEADER } from "../lib/app";
 import {
   BETA_DEFAULTS,
   betaConfigFromEnv,
@@ -22,7 +25,9 @@ const env = {
   BEDROCK_MODEL_GENERATE: "anthropic.claude-sonnet-test-v1:0",
   BEDROCK_MODEL_VERIFY: "anthropic.claude-haiku-test-v1:0",
   BEDROCK_MODEL_GRADE: "anthropic.claude-haiku-test-v1:0",
-  KAERIUCHI_IMAGE_TAG: "abc1234",
+  KAERIUCHI_VERSION: "abc1234",
+  KAERIUCHI_CODE_KEY: "abc1234.zip",
+  KAERIUCHI_CODE_VERSION_ID: "version-1",
 };
 
 function build(overrides: Partial<EnvConfig> = {}) {
@@ -80,111 +85,187 @@ describe("β版の構成", () => {
     expect(asm.stacks.map((s) => s.stackName).sort()).toEqual(
       [
         "KaeriuchiBeta-App",
+        "KaeriuchiBeta-Cert",
+        "KaeriuchiBeta-Code",
         "KaeriuchiBeta-Data",
         "KaeriuchiBeta-Mail",
-        "KaeriuchiBeta-Network",
         "KaeriuchiBeta-Ops",
-        "KaeriuchiBeta-Repo",
         "KaeriuchiBeta-Zone",
       ].sort(),
     );
   });
 
-  it("NAT ゲートウェイも VPC エンドポイントも置かない（出口は公開サブネット）", () => {
-    t.network.resourceCountIs("AWS::EC2::NatGateway", 0);
-    t.network.resourceCountIs("AWS::EC2::VPCEndpoint", 0);
-  });
-
-  it("アプリには ALB からだけ、データベースにはアプリからだけ入れる", () => {
-    const ingress = t.network.findResources("AWS::EC2::SecurityGroupIngress");
-    const rules = Object.values(ingress).map(
-      (r) => (r as { Properties: Record<string, unknown> }).Properties,
+  it("動いているだけでお金がかかるもの（サーバー・データベース・ロードバランサー・公開 IP・鍵）を置かない", () => {
+    const types = Object.values(t).flatMap((x) =>
+      Object.values(
+        (x.toJSON() as { Resources: Record<string, { Type: string }> })
+          .Resources,
+      ).map((r) => r.Type),
     );
-    expect(rules.filter((r) => r.FromPort === 3000)).toHaveLength(1);
-    expect(rules.filter((r) => r.FromPort === 5432)).toHaveLength(1);
-    for (const r of rules) expect(r).not.toHaveProperty("CidrIp");
-    // インターネットから入れるのは ALB の 80・443 だけ
-    t.network.hasResourceProperties("AWS::EC2::SecurityGroup", {
-      GroupDescription: "ALB: HTTPS from the internet",
-      SecurityGroupIngress: [
-        Match.objectLike({ CidrIp: "0.0.0.0/0", FromPort: 443 }),
-        Match.objectLike({ CidrIp: "0.0.0.0/0", FromPort: 80 }),
-      ],
-    });
+    expect(
+      types.filter((type) =>
+        /^AWS::(EC2|ECS|RDS|ElasticLoadBalancingV2|KMS|SecretsManager|WAFv2|ElastiCache)::/.test(
+          type,
+        ),
+      ),
+    ).toEqual([]);
+    for (const table of Object.values(
+      t.data.findResources("AWS::DynamoDB::Table"),
+    ))
+      expect(table.Properties.BillingMode).toBe("PAY_PER_REQUEST");
   });
 
-  it("データベースは外から見えず、暗号化・TLS だけ・バックアップ7日・消せない設定", () => {
-    t.data.hasResourceProperties("AWS::RDS::DBInstance", {
-      Engine: "postgres",
-      EngineVersion: "17",
-      DBInstanceClass: "db.t4g.micro",
-      MultiAZ: false,
-      PubliclyAccessible: false,
-      StorageEncrypted: true,
-      BackupRetentionPeriod: 7,
-      DeletionProtection: true,
-      CACertificateIdentifier: "rds-ca-rsa2048-g1",
-    });
-    t.data.hasResourceProperties("AWS::RDS::DBParameterGroup", {
-      Parameters: Match.objectLike({ "rds.force_ssl": "1" }),
-    });
-    t.data.hasResource("AWS::RDS::DBInstance", {
-      DeletionPolicy: "Snapshot",
-    });
+  it("置く場所は東京だけ。バージニアに置くのは、CloudFront の証明書だけ", () => {
+    const { stacks } = app.synth();
+    expect(
+      stacks
+        .filter((s) => s.environment.region !== "ap-northeast-1")
+        .map((s) => [s.stackName, s.environment.region]),
+    ).toEqual([["KaeriuchiBeta-Cert", "us-east-1"]]);
+    t.cert.resourceCountIs("AWS::CertificateManager::Certificate", 1);
   });
 
-  it("アプリは Graviton・1台。パスワードは環境変数に書かず、Secrets Manager から入れる", () => {
-    t.app.hasResourceProperties("AWS::ECS::TaskDefinition", {
-      Cpu: "256",
-      Memory: "1024",
-      RuntimePlatform: { CpuArchitecture: "ARM64" },
-      ContainerDefinitions: Match.arrayWith([
-        Match.objectLike({
-          Name: "migrate",
-          Essential: false,
-          Secrets: Match.arrayWith([
-            Match.objectLike({ Name: "DATABASE_ADMIN_PASSWORD" }),
-          ]),
+  it("表の形は、アプリのテストで使うもの（server/dynamo/tables.json）と同じ。7日のバックアップ・自動の削除・消せない設定", () => {
+    const shapes = JSON.parse(
+      readFileSync("../../server/dynamo/tables.json", "utf8"),
+    );
+    t.data.resourceCountIs("AWS::DynamoDB::Table", 2);
+    for (const shape of Object.values(shapes) as object[])
+      t.data.hasResource("AWS::DynamoDB::Table", {
+        DeletionPolicy: "RetainExceptOnCreate",
+        Properties: Match.objectLike({
+          ...shape,
+          TimeToLiveSpecification: { AttributeName: "expires", Enabled: true },
+          PointInTimeRecoverySpecification: {
+            PointInTimeRecoveryEnabled: true,
+            RecoveryPeriodInDays: 7,
+          },
+          DeletionProtectionEnabled: true,
         }),
-        Match.objectLike({
-          Name: "app",
-          Secrets: [Match.objectLike({ Name: "DATABASE_PASSWORD" })],
-          DependsOn: [{ ContainerName: "migrate", Condition: "SUCCESS" }],
+      });
+  });
+
+  it("アプリ：Lambda で動かし、決まった版の zip を使い、数の上限を付ける", () => {
+    t.app.hasResourceProperties("AWS::Lambda::WebFunctionRevision", {
+      BuildConfig: {
+        CodeConfig: {
+          S3Object: { Key: "abc1234.zip", VersionId: "version-1" },
+        },
+        RuntimeConfig: { Runtime: "nodejs26.x" },
+      },
+      ServiceConfig: Match.objectLike({
+        TimeoutSeconds: 60,
+        EnvironmentVariables: Match.objectLike({
+          APP_ENV: "production",
+          SYNC_STORE: "dynamo",
+          GIT_SHA: "abc1234",
         }),
-      ]),
-    });
-    t.app.hasResourceProperties("AWS::ECS::Service", {
-      DesiredCount: 1,
-      DeploymentConfiguration: Match.objectLike({
-        MinimumHealthyPercent: 100,
-        DeploymentCircuitBreaker: { Enable: true, Rollback: true },
       }),
-      NetworkConfiguration: {
-        AwsvpcConfiguration: Match.objectLike({ AssignPublicIp: "ENABLED" }),
+    });
+    t.app.hasResourceProperties("AWS::Lambda::WebFunctionEndpoint", {
+      AuthType: "IamAuth",
+      EndpointType: "HomeRegion",
+      ScalingConfig: { MaxEnvironments: 3 },
+      RevisionWeights: [Match.objectLike({ Weight: 100 })],
+    });
+    // Lambda が決めるので、入れると断られる名前
+    const [revision] = Object.values(
+      t.app.findResources("AWS::Lambda::WebFunctionRevision"),
+    );
+    expect(
+      Object.keys(
+        revision.Properties.ServiceConfig.EnvironmentVariables,
+      ).filter((k) => k.startsWith("AWS_")),
+    ).toEqual([]);
+  });
+
+  it("アプリには、この CloudFront からだけ入れる。接続元の番号は CloudFront が書きなおす", () => {
+    t.app.hasResourceProperties("AWS::Lambda::ResourcePolicy", {
+      PolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Principal: { Service: "cloudfront.amazonaws.com" },
+            Action: "lambda:InvokeWebFunctionEndpoint",
+            Condition: { StringEquals: { "aws:SourceArn": Match.anyValue() } },
+          }),
+        ],
       },
     });
-    const text = JSON.stringify(t.app.toJSON());
-    expect(text).not.toMatch(/PASSWORD"\s*,\s*"Value"/);
-    // アプリのコンテナには、管理用のパスワードを渡さない
-    const defs = Object.values(
-      t.app.findResources("AWS::ECS::TaskDefinition"),
-    ).flatMap(
-      (r) =>
-        (
-          r as {
-            Properties: {
-              ContainerDefinitions: {
-                Name: string;
-                Secrets?: { Name: string }[];
-              }[];
-            };
-          }
-        ).Properties.ContainerDefinitions,
+    t.app.hasResourceProperties("AWS::CloudFront::OriginAccessControl", {
+      OriginAccessControlConfig: Match.objectLike({
+        OriginAccessControlOriginType: "lambda",
+        SigningBehavior: "always-amz-auth",
+        SigningProtocol: "sigv4",
+      }),
+    });
+    const http = readFileSync("../../server/auth/http.ts", "utf8");
+    expect(http).toContain(`CLIENT_IP_HEADER = "${CLIENT_IP_HEADER}"`);
+    const [fn] = Object.values(
+      t.app.findResources("AWS::CloudFront::Function"),
     );
-    for (const d of defs.filter((d) => d.Name !== "migrate"))
-      expect((d.Secrets ?? []).map((s) => s.Name)).not.toContain(
-        "DATABASE_ADMIN_PASSWORD",
-      );
+    const handler = new Function(
+      `${fn.Properties.FunctionCode}; return handler;`,
+    )();
+    const request = handler({
+      viewer: { ip: "203.0.113.7" },
+      request: { headers: { [CLIENT_IP_HEADER]: { value: "1.2.3.4" } } },
+    });
+    expect(request.headers[CLIENT_IP_HEADER].value).toBe("203.0.113.7");
+  });
+
+  it("HTTPS だけ。家庭の記録は CloudFront に残さない（覚えるのは部品だけ）", () => {
+    t.app.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({
+        Aliases: ["kaeriuchi.example.jp"],
+        IPV6Enabled: false,
+        ViewerCertificate: Match.objectLike({
+          MinimumProtocolVersion: "TLSv1.2_2021",
+        }),
+        DefaultCacheBehavior: Match.objectLike({
+          ViewerProtocolPolicy: "redirect-to-https",
+          // Managed-CachingDisabled
+          CachePolicyId: "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          // Managed-AllViewerExceptHostHeader
+          OriginRequestPolicyId: "b689b0a8-53d0-40ab-baf2-68738e2966ac",
+          FunctionAssociations: [
+            Match.objectLike({ EventType: "viewer-request" }),
+          ],
+        }),
+        CacheBehaviors: [Match.objectLike({ PathPattern: "/_next/static/*" })],
+      }),
+    });
+  });
+
+  it("学習の記録には、印（保護者の ID）と同じ家庭の行にしか触れない（U8-SEC-4）", () => {
+    t.app.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Sid: "OnlyThisFamily",
+            Condition: {
+              "ForAllValues:StringEquals": {
+                // biome-ignore lint/suspicious/noTemplateCurlyInString: IAM の書き方
+                "dynamodb:LeadingKeys": ["${aws:PrincipalTag/guardian}"],
+              },
+              Null: { "dynamodb:LeadingKeys": "false" },
+            },
+          }),
+        ],
+      },
+    });
+    // 記録の表に触れる権限は、家庭ごとのロールと、毎日の削除だけ。表の全体を見られるのは毎日の削除だけ
+    const policies = Object.entries(
+      t.app.findResources("AWS::IAM::Policy"),
+    ).map(([id, p]) => ({
+      id,
+      statements: p.Properties.PolicyDocument.Statement as object[],
+    }));
+    const about = (word: string) =>
+      policies
+        .filter((p) => JSON.stringify(p.statements).includes(word))
+        .map((p) => p.id.replace(/(ServiceRole)?DefaultPolicy.*/, ""));
+    expect(about("Records").sort()).toEqual(["FamilyRole", "Purge"]);
+    expect(about("dynamodb:Scan")).toEqual(["Purge"]);
   });
 
   it("jp. のモデルは、プロファイルと、それを通した東京・大阪のモデルだけを許可する", () => {
@@ -270,19 +351,6 @@ describe("β版の構成", () => {
     });
   });
 
-  it("HTTPS だけ（80 は 443 へ）。WAF は β版では入れない", () => {
-    t.app.hasResourceProperties("AWS::ElasticLoadBalancingV2::Listener", {
-      Port: 443,
-      Protocol: "HTTPS",
-      SslPolicy: "ELBSecurityPolicy-TLS13-1-2-2021-06",
-    });
-    t.app.hasResourceProperties("AWS::ElasticLoadBalancingV2::Listener", {
-      Port: 80,
-      DefaultActions: [Match.objectLike({ Type: "redirect" })],
-    });
-    t.app.resourceCountIs("AWS::WAFv2::WebACL", 0);
-  });
-
   it("毎日 日本時間 3:17 に、削除の処理を動かす", () => {
     t.app.hasResourceProperties("AWS::Scheduler::Schedule", {
       ScheduleExpression: "cron(17 3 * * ? *)",
@@ -301,59 +369,79 @@ describe("β版の構成", () => {
     });
   });
 
-  it("費用は月 65 USD（約1万円）で知らせる", () => {
+  it("費用は月 20 USD（約3,000円）で知らせる", () => {
     t.ops.hasResourceProperties("AWS::Budgets::Budget", {
       Budget: Match.objectLike({
-        BudgetLimit: { Amount: 65, Unit: "USD" },
+        BudgetLimit: { Amount: 20, Unit: "USD" },
         TimeUnit: "MONTHLY",
       }),
     });
   });
 
-  it.each(["zone", "repo", "network", "mail", "data", "app", "ops"] as const)(
+  it("プログラムの置き場所の名前は、GitHub のデプロイ用のロールが送れる名前と同じ。Lambda が読める", () => {
+    t.code.hasResourceProperties("AWS::S3::Bucket", {
+      BucketName: "kaeriuchibeta-code-123456789012",
+      VersioningConfiguration: { Status: "Enabled" },
+    });
+    t.code.hasResourceProperties("AWS::S3::BucketPolicy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Principal: { Service: "lambda.amazonaws.com" },
+            Action: ["s3:GetObject", "s3:GetObjectVersion"],
+          }),
+        ]),
+      },
+    });
+    const role = readFileSync("../aws/github-deploy-role.yaml", "utf8");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: CloudFormation の書き方
+    expect(role).toContain(":::kaeriuchibeta-code-${AWS::AccountId}/*\n");
+  });
+
+  it("β版のモデルの設定（beta.env）が、設定の確認を通る", () => {
+    const models = parseEnv(readFileSync("beta.env", "utf8"));
+    expect(Object.keys(models).every((k) => k.startsWith("BEDROCK_"))).toBe(
+      true,
+    );
+    expect(() => betaConfigFromEnv({ ...env, ...models })).not.toThrow();
+  });
+
+  it.each(["zone", "cert", "code", "mail", "data", "app", "ops"] as const)(
     "スナップショット：%s",
     (name) => {
-      expect(t[name].toJSON()).toMatchSnapshot();
+      // zip の中身の印（ハッシュ）は、鍵と見まちがえられるので残さない
+      const json = JSON.stringify(t[name].toJSON()).replace(
+        /[0-9a-f]{64}(?=\.zip)/g,
+        "<hash>",
+      );
+      expect(JSON.parse(json)).toMatchSnapshot();
     },
   );
 });
 
-describe("本番の構成（出口は VPC エンドポイント・WAF・2台）", () => {
-  const { t } = build({
-    name: "KaeriuchiProd",
-    egress: "endpoints",
-    appCount: 2,
-    waf: true,
-    dbMultiAz: true,
+describe("消すとき（KAERIUCHI_ALLOW_DESTROY）", () => {
+  it("普段は、プログラムの置き場所を消せない（表は上で確かめた）", () => {
+    const { t } = build();
+    t.code.hasResource("AWS::S3::Bucket", {
+      DeletionPolicy: "RetainExceptOnCreate",
+    });
   });
 
-  it("アプリは公開 IP なしで、AWS のサービスへはエンドポイントで出る", () => {
-    t.network.resourceCountIs("AWS::EC2::NatGateway", 0);
-    t.network.resourceCountIs("AWS::EC2::VPCEndpoint", 7);
-    t.app.hasResourceProperties("AWS::ECS::Service", {
-      DesiredCount: 2,
-      NetworkConfiguration: {
-        AwsvpcConfiguration: Match.objectLike({ AssignPublicIp: "DISABLED" }),
-      },
+  it("消すときだけ守りを外す。バックアップも止めて、控えを残さない", () => {
+    const { t } = build({
+      allowDestroy: betaConfigFromEnv({
+        ...env,
+        KAERIUCHI_ALLOW_DESTROY: "true",
+      }).allowDestroy,
     });
-    t.data.hasResourceProperties("AWS::RDS::DBInstance", { MultiAZ: true });
-  });
-
-  it("WAF を ALB に付ける。写真と同期の本文の大きさは止めない", () => {
-    t.app.resourceCountIs("AWS::WAFv2::WebACLAssociation", 1);
-    t.app.hasResourceProperties("AWS::WAFv2::WebACL", {
-      Rules: Match.arrayWith([
-        Match.objectLike({
-          Name: "AWSManagedRulesCommonRuleSet",
-          Statement: {
-            ManagedRuleGroupStatement: Match.objectLike({
-              RuleActionOverrides: [
-                { Name: "SizeRestrictions_BODY", ActionToUse: { Count: {} } },
-              ],
-            }),
-          },
-        }),
-      ]),
+    t.data.allResources("AWS::DynamoDB::Table", {
+      DeletionPolicy: "Delete",
+      Properties: Match.objectLike({
+        DeletionProtectionEnabled: false,
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: false },
+      }),
     });
+    t.code.hasResource("AWS::S3::Bucket", { DeletionPolicy: "Delete" });
+    t.code.resourceCountIs("Custom::S3AutoDeleteObjects", 1);
   });
 });

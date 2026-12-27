@@ -2,9 +2,7 @@ import { Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as actions from "aws-cdk-lib/aws-cloudwatch-actions";
-import type * as ecs from "aws-cdk-lib/aws-ecs";
-import * as elbv2 from "aws-cdk-lib/aws-elasticloadbalancingv2";
-import type * as rds from "aws-cdk-lib/aws-rds";
+import type * as lambda from "aws-cdk-lib/aws-lambda";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
 import type { Construct } from "constructs";
@@ -18,12 +16,7 @@ export class OpsStack extends Stack {
     scope: Construct,
     id: string,
     config: EnvConfig,
-    deps: {
-      alb: elbv2.ApplicationLoadBalancer;
-      targetGroup: elbv2.ApplicationTargetGroup;
-      service: ecs.FargateService;
-      db: rds.DatabaseInstance;
-    },
+    app: { functionName: string; endpointName: string; purge: lambda.Function },
     props: StackProps,
   ) {
     super(scope, id, props);
@@ -65,46 +58,51 @@ export class OpsStack extends Stack {
       metric: cloudwatch.IMetric,
       threshold: number,
       description: string,
-      op = cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      periods: Partial<cloudwatch.AlarmProps> = {
+        evaluationPeriods: 3,
+        datapointsToAlarm: 2,
+      },
     ) =>
       new cloudwatch.Alarm(this, id, {
         metric,
         threshold,
-        evaluationPeriods: 3,
-        datapointsToAlarm: 2,
-        comparisonOperator: op,
+        evaluationPeriods: 1,
+        ...periods,
+        comparisonOperator:
+          cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
         alarmDescription: description,
       }).addAlarmAction(new actions.SnsAction(topic));
 
-    const period = Duration.minutes(5);
+    const web = (metricName: string) =>
+      new cloudwatch.Metric({
+        namespace: "AWS/Lambda/Web",
+        metricName,
+        dimensionsMap: {
+          FunctionName: app.functionName,
+          EndpointName: app.endpointName,
+        },
+        period: Duration.minutes(5),
+        statistic: "Sum",
+      });
     alarm(
       "App5xx",
-      deps.targetGroup.metrics.httpCodeTarget(
-        elbv2.HttpCodeTarget.TARGET_5XX_COUNT,
-        { period, statistic: "Sum" },
-      ),
+      web("HTTPResponseStatusClass5XX"),
       10,
       "アプリの 5xx が5分に10回以上",
     );
     alarm(
-      "Unhealthy",
-      deps.targetGroup.metrics.unhealthyHostCount({ period }),
+      "AppFull",
+      web("EndpointActiveEnvironmentThrottles"),
       1,
-      "ヘルスチェックに通らないアプリがある",
+      "アプリを動かす箱の数が上限に達した（使われすぎ、または上限を上げる時期）",
     );
     alarm(
-      "DbCpu",
-      deps.db.metricCPUUtilization({ period }),
-      80,
-      "データベースの CPU が 80% 以上",
-    );
-    alarm(
-      "DbStorage",
-      deps.db.metricFreeStorageSpace({ period }),
-      2 * 1024 ** 3,
-      "データベースの空きが 2GB を下回った",
-      cloudwatch.ComparisonOperator.LESS_THAN_OR_EQUAL_TO_THRESHOLD,
+      "PurgeFailed",
+      app.purge.metricErrors({ period: Duration.hours(1), statistic: "Sum" }),
+      1,
+      "毎日の削除が失敗した",
+      { evaluationPeriods: 1 },
     );
   }
 }
