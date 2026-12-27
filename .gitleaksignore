@@ -1,0 +1,3 @@
+# 秘密の情報ではないと確かめたものだけ（コミット・ファイル・行で1つに絞る）
+# CDK のテスト用の zip の中身のハッシュ（いまはスナップショットに残さない）
+e356331c5ccf710269d7ead0d43e048d16c7e0c4:infra/cdk/test/__snapshots__/stacks.test.ts.snap:generic-api-key:389

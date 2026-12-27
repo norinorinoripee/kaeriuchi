@@ -386,7 +386,7 @@ exports[`β版の構成 > スナップショット：app 1`] = `
         ],
         "Code": {
           "S3Bucket": "cdk-hnb659fds-assets-123456789012-ap-northeast-1",
-          "S3Key": "ce8ef5444ffb3bcdfab7ea79574a9b960438974bae6ec205ee30253484fa9695.zip",
+          "S3Key": "<hash>.zip",
         },
         "Description": "kaeriuchi: purge records deleted 7+ days ago",
         "Environment": {

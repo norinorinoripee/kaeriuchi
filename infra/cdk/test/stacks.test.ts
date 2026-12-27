@@ -409,7 +409,12 @@ describe("β版の構成", () => {
   it.each(["zone", "cert", "code", "mail", "data", "app", "ops"] as const)(
     "スナップショット：%s",
     (name) => {
-      expect(t[name].toJSON()).toMatchSnapshot();
+      // zip の中身の印（ハッシュ）は、鍵と見まちがえられるので残さない
+      const json = JSON.stringify(t[name].toJSON()).replace(
+        /[0-9a-f]{64}(?=\.zip)/g,
+        "<hash>",
+      );
+      expect(JSON.parse(json)).toMatchSnapshot();
     },
   );
 });
