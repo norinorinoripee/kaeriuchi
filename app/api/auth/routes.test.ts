@@ -18,7 +18,7 @@ function req(
   };
   if (opts.origin !== null) headers.origin = opts.origin ?? ORIGIN;
   if (opts.cookie) headers.cookie = opts.cookie;
-  headers["x-forwarded-for"] = opts.ip ?? "203.0.113.1";
+  headers["x-kaeriuchi-client-ip"] = opts.ip ?? "203.0.113.1";
   headers["user-agent"] = "Mozilla/5.0 (iPad) Version/18.0 Safari/604.1";
   const request = new Request(`${ORIGIN}/api/auth/${action}`, {
     method,

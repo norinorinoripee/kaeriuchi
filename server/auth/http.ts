@@ -48,10 +48,33 @@ export function clearSessionCookie(res: NextResponse, config: Config) {
   });
 }
 
-/** 接続元。ALB の後ろでは X-Forwarded-For の最初の値 */
+/**
+ * 接続元。CloudFront が、つないできた相手の番号を必ず書きなおす（infra/cdk/lib/app.ts）。
+ * X-Forwarded-For は、相手が好きな値を足せるので使わない
+ */
+export const CLIENT_IP_HEADER = "x-kaeriuchi-client-ip";
 export function clientIp(request: Request): string {
-  const xff = request.headers.get("x-forwarded-for");
-  return xff?.split(",")[0]?.trim() || "local";
+  return request.headers.get(CLIENT_IP_HEADER)?.trim() || "local";
+}
+
+/** 読み捨てる大きさの上限 */
+const DRAIN_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * 本文を読まずに断るときに、残りを読み捨てる。
+ * Lambda は本文を全部渡し終えてから返事を受け取るので、読まずに返事をすると、大きい本文では止まってしまう
+ */
+export async function drain(request: Request): Promise<void> {
+  if (!request.body || request.bodyUsed) return;
+  let n = 0;
+  try {
+    for await (const chunk of request.body as unknown as AsyncIterable<Uint8Array>) {
+      n += chunk.byteLength;
+      if (n > DRAIN_MAX_BYTES) break;
+    }
+  } catch {
+    // 途中で切れた。返事はそのまま返す
+  }
 }
 
 /** 状態を変える API は、同じ出どころからだけ受ける（CSRF 対策・U8-SEC-3） */
@@ -103,6 +126,16 @@ export interface AuthContext {
  * AuthError は、決まったエラーの返事にする
  */
 export async function handle(
+  request: Request,
+  deps: { config: Config; auth: AuthService },
+  fn: (ctx: AuthContext) => Promise<NextResponse>,
+): Promise<NextResponse> {
+  const res = await respond(request, deps, fn);
+  await drain(request);
+  return res;
+}
+
+async function respond(
   request: Request,
   deps: { config: Config; auth: AuthService },
   fn: (ctx: AuthContext) => Promise<NextResponse>,

@@ -82,6 +82,12 @@ export class MemorySyncStore implements SyncStore {
     return result;
   }
 
+  async deleteFamily(guardianId: string) {
+    this.rows.delete(guardianId);
+    for (const k of this.aiUsage.keys())
+      if (k.startsWith(`${guardianId}|`)) this.aiUsage.delete(k);
+  }
+
   async purge(beforeDay: string, reportBeforeDay: string): Promise<number> {
     let n = 0;
     const oldReport = (r: StoredRecord) =>

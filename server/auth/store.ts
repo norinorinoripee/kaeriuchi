@@ -1,5 +1,5 @@
 /**
- * ログインの保存先（U8）。本番は Postgres、開発とテストはメモリ（NFR-I2）。
+ * ログインの保存先（U8）。本番は DynamoDB、開発とテストはメモリ（NFR-I2）。
  * どの値も、保存するのはハッシュだけ（U8-SEC-1）。
  */
 
@@ -41,7 +41,7 @@ export interface AuthStore {
   createGuardian(g: StoredGuardian): Promise<void>;
   /** アカウントの削除の印を付ける・外す（null） */
   setGuardianDeleted(id: string, at: number | null): Promise<void>;
-  /** 本当に消す（セッション・パスキーも一緒に） */
+  /** 本当に消す（セッション・パスキーと、同期した記録も一緒に） */
   deleteGuardian(id: string): Promise<void>;
 
   saveLoginToken(t: {

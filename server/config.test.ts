@@ -28,9 +28,10 @@ describe("設定（U1-PORT-3）", () => {
         APP_ENV: "production",
         APP_URL: "https://kaeriuchi.example",
         AI_PROVIDER: "bedrock",
-        SYNC_STORE: "postgres",
-        DATABASE_URL: "postgres://app@db.example/kaeriuchi",
-        DATABASE_CA_FILE: "/etc/ssl/rds.pem",
+        SYNC_STORE: "dynamo",
+        DYNAMO_AUTH_TABLE: "auth",
+        DYNAMO_RECORDS_TABLE: "records",
+        DYNAMO_FAMILY_ROLE_ARN: "arn:aws:iam::123456789012:role/family",
         AUTH_PROVIDER: "native",
         MAIL_FROM: "login@kaeriuchi.example",
         OPERATOR_NAME: "運営者",
@@ -43,30 +44,37 @@ describe("設定（U1-PORT-3）", () => {
     ).toBe("bedrock");
   });
 
-  it("Postgres には接続先が要り、本番では証明書の場所も要る", () => {
-    expect(() => parseConfig({ SYNC_STORE: "postgres" })).toThrow(
-      /DATABASE_URL/,
+  it("DynamoDB には表の名前が要り、本番では家庭ごとの権限も要る", () => {
+    expect(() => parseConfig({ SYNC_STORE: "dynamo" })).toThrow(
+      /DYNAMO_AUTH_TABLE/,
     );
-    expect(
-      parseConfig({ SYNC_STORE: "postgres", DATABASE_URL: "postgres://x/y" })
-        .SYNC_STORE,
-    ).toBe("postgres");
+    const tables = {
+      SYNC_STORE: "dynamo",
+      DYNAMO_AUTH_TABLE: "auth",
+      DYNAMO_RECORDS_TABLE: "records",
+    };
+    expect(parseConfig(tables).SYNC_STORE).toBe("dynamo");
+    const production = {
+      ...tables,
+      APP_ENV: "production",
+      AI_PROVIDER: "bedrock",
+      AUTH_PROVIDER: "native",
+      MAIL_FROM: "a@b.jp",
+      OPERATOR_NAME: "運営者",
+      SUPPORT_EMAIL: "support@b.jp",
+      BEDROCK_MODEL_ANALYZE: "anthropic.a",
+      BEDROCK_MODEL_GENERATE: "anthropic.a",
+      BEDROCK_MODEL_VERIFY: "anthropic.a",
+      BEDROCK_MODEL_GRADE: "anthropic.a",
+    };
+    expect(() => parseConfig(production)).toThrow(/DYNAMO_FAMILY_ROLE_ARN/);
     expect(() =>
       parseConfig({
-        APP_ENV: "production",
-        AI_PROVIDER: "bedrock",
-        SYNC_STORE: "postgres",
-        DATABASE_URL: "postgres://x/y",
-        AUTH_PROVIDER: "native",
-        MAIL_FROM: "a@b.jp",
-        OPERATOR_NAME: "運営者",
-        SUPPORT_EMAIL: "support@b.jp",
-        BEDROCK_MODEL_ANALYZE: "anthropic.a",
-        BEDROCK_MODEL_GENERATE: "anthropic.a",
-        BEDROCK_MODEL_VERIFY: "anthropic.a",
-        BEDROCK_MODEL_GRADE: "anthropic.a",
+        ...production,
+        DYNAMO_FAMILY_ROLE_ARN: "arn:aws:iam::123456789012:role/family",
+        DYNAMO_ENDPOINT: "http://127.0.0.1:8000",
       }),
-    ).toThrow(/DATABASE_CA_FILE/);
+    ).toThrow(/DYNAMO_ENDPOINT/);
   });
 
   it("本番では、同意の文に出す運営者と問い合わせ先が要る", () => {
@@ -74,9 +82,10 @@ describe("設定（U1-PORT-3）", () => {
       parseConfig({
         APP_ENV: "production",
         AI_PROVIDER: "bedrock",
-        SYNC_STORE: "postgres",
-        DATABASE_URL: "postgres://x/y",
-        DATABASE_CA_FILE: "/ca.pem",
+        SYNC_STORE: "dynamo",
+        DYNAMO_AUTH_TABLE: "auth",
+        DYNAMO_RECORDS_TABLE: "records",
+        DYNAMO_FAMILY_ROLE_ARN: "arn:aws:iam::123456789012:role/family",
         AUTH_PROVIDER: "native",
         MAIL_FROM: "a@b.jp",
         BEDROCK_MODEL_ANALYZE: "anthropic.a",

@@ -78,7 +78,7 @@ const Env = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]),
   APP_URL: z.string().url(),
   AI_PROVIDER: z.enum(["mock", "bedrock", "anthropic"]).default("mock"),
-  SYNC_STORE: z.enum(["memory", "postgres", "dynamo"]).default("memory"),
+  SYNC_STORE: z.enum(["memory", "dynamo"]).default("memory"),
   AUTH_PROVIDER: z.enum(["dev", "authjs", "cognito", "supabase"]).default("dev"),
 });
 ```

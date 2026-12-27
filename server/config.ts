@@ -35,7 +35,7 @@ const Env = z.object({
     .default("local"),
   APP_URL: z.url().default("http://localhost:3000"),
   AI_PROVIDER: z.enum(["mock", "bedrock", "anthropic"]).default("mock"),
-  SYNC_STORE: z.enum(["memory", "postgres", "dynamo"]).default("memory"),
+  SYNC_STORE: z.enum(["memory", "dynamo"]).default("memory"),
   /** dev：メールを送らず、リンクを画面とログに出す。native：自分たちのログイン（U8。メールは SES） */
   AUTH_PROVIDER: z.enum(["dev", "native"]).default("dev"),
   /** ログイン用のメールの送信元（AUTH_PROVIDER=native のとき。SES で確認したアドレス） */
@@ -43,12 +43,13 @@ const Env = z.object({
   /** 運営者の名前と問い合わせのアドレス（同意の文・プライバシーポリシーに出す。リポジトリには書かない） */
   OPERATOR_NAME: optionalString,
   SUPPORT_EMAIL: optionalString,
-  /** Postgres の接続先（SYNC_STORE=postgres のとき。パスワードは Secrets Manager から入れる） */
-  DATABASE_URL: optionalString,
-  /** Postgres のパスワード（DATABASE_URL に入れずに、Secrets Manager から別に入れる） */
-  DATABASE_PASSWORD: optionalString,
-  /** RDS の証明書の束（PEM）の場所。本番は TLS で相手を確かめる（U8-PRIV-3） */
-  DATABASE_CA_FILE: optionalString,
+  /** DynamoDB の表の名前（SYNC_STORE=dynamo のとき）。ログインの表と、同期した記録の表 */
+  DYNAMO_AUTH_TABLE: optionalString,
+  DYNAMO_RECORDS_TABLE: optionalString,
+  /** その家庭の記録だけに触れるロール（U8-SEC-4）。本番では必ず使う */
+  DYNAMO_FAMILY_ROLE_ARN: optionalString,
+  /** 手元で動かす DynamoDB の場所（開発・テストだけ） */
+  DYNAMO_ENDPOINT: optionalString,
 
   /* ---------- AWS・Bedrock（AI_PROVIDER=bedrock のとき） ---------- */
   /** 社用・個人用の切り替え（~/.aws/config のプロファイル名）。認証情報そのものは書かない */
@@ -103,16 +104,19 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     throw new Error(
       "本番の環境では OPERATOR_NAME と SUPPORT_EMAIL が要ります（同意の文に出す）",
     );
-  if (config.SYNC_STORE === "postgres" && !config.DATABASE_URL)
-    throw new Error("SYNC_STORE=postgres のときは DATABASE_URL が要ります");
   if (
-    config.APP_ENV === "production" &&
-    config.SYNC_STORE === "postgres" &&
-    !config.DATABASE_CA_FILE
+    config.SYNC_STORE === "dynamo" &&
+    (!config.DYNAMO_AUTH_TABLE || !config.DYNAMO_RECORDS_TABLE)
   )
     throw new Error(
-      "本番の環境では DATABASE_CA_FILE が要ります（データベースとは TLS で、相手を確かめてつなぐ）",
+      "SYNC_STORE=dynamo のときは DYNAMO_AUTH_TABLE と DYNAMO_RECORDS_TABLE が要ります",
     );
+  if (config.APP_ENV === "production" && !config.DYNAMO_FAMILY_ROLE_ARN)
+    throw new Error(
+      "本番の環境では DYNAMO_FAMILY_ROLE_ARN が要ります（ほかの家庭の記録に触れないようにする）",
+    );
+  if (config.APP_ENV === "production" && config.DYNAMO_ENDPOINT)
+    throw new Error("本番の環境では DYNAMO_ENDPOINT は使いません");
   if (config.AUTH_PROVIDER === "native" && !config.MAIL_FROM)
     throw new Error("AUTH_PROVIDER=native のときは MAIL_FROM が要ります");
   if (config.AI_PROVIDER === "bedrock") {

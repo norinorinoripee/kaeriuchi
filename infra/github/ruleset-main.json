@@ -40,7 +40,7 @@
             "context": "AWS の構成（cdk synth とスナップショット。AWS には触らない）"
           },
           {
-            "context": "Docker のイメージ"
+            "context": "Lambda に置く形で起動"
           },
           {
             "context": "脆弱性と秘密情報のスキャン"

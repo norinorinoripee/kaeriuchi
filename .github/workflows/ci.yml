@@ -20,18 +20,14 @@ jobs:
   check:
     name: lint・型チェック・単体テスト
     runs-on: ubuntu-latest
-    # 同期とログインの保存先を、本物の Postgres でも確かめる（U8-TEST-1。RDS と同じ 17）
+    # 同期とログインの保存先を、手元で動かす DynamoDB でも確かめる（U8-TEST-1）
     services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ci-only
+      dynamodb:
+        image: amazon/dynamodb-local:3.3.0
         ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+          - 8000:8000
     env:
-      TEST_DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres
+      TEST_DYNAMODB_ENDPOINT: http://127.0.0.1:8000
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -44,7 +40,7 @@ jobs:
         run: pnpm lint
       - name: 型チェック
         run: pnpm typecheck
-      - name: 単体テストとカバレッジ（domain/・server/ は 90% 以上。Postgres の保存先も）
+      - name: 単体テストとカバレッジ（domain/・server/ は 90% 以上。DynamoDB の保存先も）
         run: pnpm test:coverage
       - name: 評価の仕組みが動くか（偽物の AI だけ。本物の Bedrock は使わない）
         run: |
@@ -118,40 +114,29 @@ jobs:
       - name: 依存ライブラリの脆弱性（high 以上で失敗）
         run: pnpm audit --audit-level high
 
-  docker:
-    name: Docker のイメージ
-    runs-on: ubuntu-latest
+  lambda:
+    name: Lambda に置く形で起動
+    # 本番と同じ arm64
+    runs-on: ubuntu-24.04-arm
     services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ci-only
+      dynamodb:
+        image: amazon/dynamodb-local:3.3.0
         ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+          - 8000:8000
     steps:
       - uses: actions/checkout@v7
-      - name: ビルド（push はしない）
-        run: docker build --build-arg GIT_SHA=${{ github.sha }} -t kaeriuchi:ci .
-      - name: 起動してヘルスチェック
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: 本番と同じ手順で作る
         run: |
-          docker run -d --name app -p 3000:3000 kaeriuchi:ci
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3000/api/health; then exit 0; fi
-            sleep 1
-          done
-          docker logs app
-          exit 1
-      - name: イメージの中から、データベースの移行と毎日の削除を動かす（U8）
-        run: |
-          docker run --rm --network host \
-            -e DATABASE_ADMIN_URL=postgres://postgres:ci-only@127.0.0.1:5432/postgres \
-            -e APP_DB_PASSWORD=ci-only-app \
-            kaeriuchi:ci node scripts/db-migrate.mjs
-          docker run --rm --network host \
-            -e DATABASE_URL=postgres://kaeriuchi_app:ci-only-app@127.0.0.1:5432/postgres \
-            kaeriuchi:ci node scripts/db-purge.mjs
+          pnpm install --frozen-lockfile --config.node-linker=hoisted
+          pnpm build
+          pnpm build:lambda
+      - name: zip をひろげて起動し、手元の DynamoDB を使って、ログインの入口と毎日の削除を動かす
+        run: node scripts/check-lambda.mjs
 
   security:
     name: 脆弱性と秘密情報のスキャン

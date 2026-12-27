@@ -7,6 +7,7 @@ import { analyzePrompt } from "@/server/ai/prompts";
 import { aiAllowed, getProvider } from "@/server/ai/registry";
 import { Grade, Subject } from "@/server/ai/schemas";
 import { logAiCall } from "@/server/ai/telemetry";
+import { drain } from "@/server/auth/http";
 
 /**
  * POST /api/ai/analyze
@@ -19,8 +20,10 @@ export async function POST(request: Request) {
   const { requestId, config, signal } = g;
 
   const length = Number(request.headers.get("content-length") ?? 0);
-  if (length > MAX_IMAGE_BYTES + 64 * 1024)
+  if (length > MAX_IMAGE_BYTES + 64 * 1024) {
+    await drain(request);
     return errorResponse("bad_request", requestId);
+  }
 
   let form: FormData;
   try {

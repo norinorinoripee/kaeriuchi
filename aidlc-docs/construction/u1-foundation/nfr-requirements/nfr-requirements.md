@@ -58,7 +58,7 @@ Inception の非機能要件（`inception/requirements/requirements.md` §5）�
 | U1-PORT-1 | Next.js は `output: "standalone"` でビルドし、Node.js だけで動く |
 | U1-PORT-2 | 特定のクラウドだけの機能（Vercel の KV や Edge Config、AWS だけの SDK など）を、`server/*/providers` と `server/*/stores` の外では使わない |
 | U1-PORT-3 | 設定は環境変数だけで行う。起動するときに、Zod で中身をチェックし、足りなければ起動しない |
-| U1-PORT-4 | Docker のイメージ1つで動く。`docker compose up` で、ローカルで全部が動く |
+| U1-PORT-4 | ふつうの Node.js のサーバーとして動く。`pnpm dev` で、ローカルで全部が動く（2026-12-27 に Docker から変更） |
 
 ## 6. 品質（テスト）
 

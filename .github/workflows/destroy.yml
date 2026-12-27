@@ -1,4 +1,4 @@
-# β版を消す（docs/deploy.md の 6）。お金がかかるものを、データベースの中身ごと全部消す。元には戻せない。
+# β版を消す（docs/deploy.md の 6）。お金がかかるものを、登録した人の記録ごと全部消す。元には戻せない。
 # 手で動かしたときだけ動く。戻すときは「Deploy」を手で動かす（中身は空から始まる）
 name: Destroy
 
@@ -21,7 +21,7 @@ jobs:
     name: β版を消す
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 110
+    timeout-minutes: 60
     environment: beta
     permissions:
       contents: read

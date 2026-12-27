@@ -60,7 +60,7 @@ flowchart LR
 **設計の方針**
 
 1. **オフラインファースト＋クラウド同期**：画面は、端末の IndexedDB を読み書きする（オフラインでも動く）。Sync Client が、裏でクラウドと差分を送り合う。正本はクラウドに置く。
-2. **外部のサービスは境界の外に置く**：AI は `AIProvider`、同期の保存先は `SyncStore`、ログインは `AuthProvider` の後ろに隠す。どれも設定で差し替えられ、開発用の実装（Mock、メモリ上で動くもの、ローカルの Postgres）で全機能が動く。公開先（ホスティング）にも依存しない。
+2. **外部のサービスは境界の外に置く**：AI は `AIProvider`、同期の保存先は `SyncStore`、ログインは `AuthProvider` の後ろに隠す。どれも設定で差し替えられ、開発用の実装（Mock、メモリ上で動くもの）で全機能が動く。公開先（ホスティング）にも依存しない。
 3. **画像はクラウドに残さない**：画像は解析のときにメモリ上で扱うだけで、同期するのは文字の情報だけにする（保護者がオンにしたときを除く）。
 4. **採点はできるだけ端末で、ルールどおりに**：AI に採点させるのは、短い文の答えでルールでは判断できないときだけ。
 5. **AI の出力は信用しない**：すべてを JSON スキーマ（Zod）で検証し、正答も検算してから使う。
@@ -148,7 +148,7 @@ sequenceDiagram
 | UI | Tailwind CSS、Radix UI | アクセシビリティに配慮された部品があり、作るのが速い |
 | アニメーション | Framer Motion（視差効果を減らす設定に対応） | バトルの演出に使う |
 | 端末の保存 | IndexedDB（Dexie） | オフライン用のキャッシュと送信待ちの一覧。データ構造の移行もできる |
-| クラウドの保存 | `SyncStore` の後ろに隠す。最初の実装は Postgres（Drizzle ORM）を想定 | Postgres ならどのクラウドにもある。DynamoDB などの実装も足せる |
+| クラウドの保存 | `SyncStore` の後ろに隠す。本番は DynamoDB（2026-12-27 に Postgres から変更） | 使わないときの費用がほぼ0円。ほかの保存先の実装も足せる |
 | ログイン | `AuthProvider` の後ろに隠す。候補は Auth.js、Cognito、Supabase Auth | マジックリンクとパスキーに対応していること |
 | スキーマ | Zod | AI の出力の検証、API の入出力の型を1か所で定義する |
 | 数式 | mathjs、KaTeX | 検算と数式の表示 |
@@ -156,4 +156,4 @@ sequenceDiagram
 | テスト | Vitest、Testing Library、Playwright | 単体テスト、部品のテスト、E2E テスト |
 | AI の評価 | 自前の評価スクリプト（Vitest で実行） | プロンプトの退行（品質が下がること）を確認する |
 | AI | Amazon Bedrock（Claude）を最初に検証する。ほかのものにも変えられる | OQ5 |
-| ホスティング | 固定しない。`output: "standalone"` で、Docker でも Vercel でも Amplify でも動くようにする | OQ7 |
+| ホスティング | 固定しない。`output: "standalone"` で、ふつうの Node.js のサーバーとして動く形を保つ（本番は Lambda） | OQ7 |

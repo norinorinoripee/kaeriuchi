@@ -20,9 +20,9 @@ jobs:
   beta:
     name: β版
     if: github.ref == 'refs/heads/main' && vars.DEPLOY_ON_MERGE == 'true'
-    # アプリを動かす機械（Graviton）と同じ arm64
+    # アプリを動かす機械（Lambda）と同じ arm64
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 110
+    timeout-minutes: 60
     environment: beta
     permissions:
       contents: read
@@ -36,7 +36,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-      - name: CDK を入れる（AWS にログインする前に）
+      # ここまでは、AWS にログインする前に行う（依存のプログラムに、AWS の権限を渡さない）
+      - name: アプリを作る
+        run: |
+          pnpm install --frozen-lockfile --config.node-linker=hoisted
+          pnpm build
+          pnpm build:lambda
+      - name: CDK を入れる
         run: pnpm install --frozen-lockfile
         working-directory: infra/cdk
       - name: AWS にログイン（OIDC）

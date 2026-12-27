@@ -132,17 +132,18 @@ export class SyncService {
     const tag = childTag(childId);
     await this.store.transaction(guardianId, async (tx) => {
       const existing = await tx.get("child", childId);
-      if (existing?.deleted) return;
-      await tx.put({
-        entity: "child",
-        id: childId,
-        version: existing?.version ?? 0,
-        updatedAt: existing?.updatedAt,
-        payload: existing?.payload ?? {},
-        deleted: true,
-        deletedDay: today,
-        deletedBy: tag,
-      });
+      if (!existing?.deleted)
+        await tx.put({
+          entity: "child",
+          id: childId,
+          version: existing?.version ?? 0,
+          updatedAt: existing?.updatedAt,
+          payload: existing?.payload ?? {},
+          deleted: true,
+          deletedDay: today,
+          deletedBy: tag,
+        });
+      // 子どもにもう印があっても続ける（前に途中で止まっていたら、残りの記録に印を付ける）
       await tx.markDeleted(today, tag, childId);
     });
   }

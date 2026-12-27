@@ -1,5 +1,5 @@
 // standalone のビルド（.next/standalone）を、静的なファイルをそろえてから起動する。
-// Docker のイメージと同じ形で動かすため、E2E テストでも使う。
+// 本番（Lambda）と同じ standalone の形で動かすため、E2E テストでも使う。
 
 import { spawn } from "node:child_process";
 import { cpSync, existsSync } from "node:fs";

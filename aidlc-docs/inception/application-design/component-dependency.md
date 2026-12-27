@@ -60,7 +60,7 @@ kaeriuchi/
 │  │  └─ providers/        # mock, bedrock, anthropic, ...
 │  ├─ sync/
 │  │  ├─ store.ts          # SyncStore インターフェース
-│  │  └─ stores/           # memory, postgres, dynamo, ...
+│  │  └─ stores/           # memory, dynamo
 │  └─ auth/
 │     ├─ provider.ts       # AuthProvider インターフェース
 │     └─ providers/        # dev, authjs, cognito, supabase, ...
@@ -70,6 +70,5 @@ kaeriuchi/
 │  └─ monsters/            # 種族の定義と SVG
 ├─ evals/                  # 評価用のサンプルと評価スクリプト
 ├─ e2e/                    # Playwright
-├─ docker-compose.yml      # ローカルの Postgres と、アプリを動かす
 └─ aidlc-docs/
 ```

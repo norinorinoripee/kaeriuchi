@@ -90,8 +90,9 @@ async function run(request: Request, action: string, ctx: AuthContext) {
     }
     case "POST restore": {
       const { token } = await body(request, Token);
-      const r = await auth.restoreAccount(token, userAgent(request));
-      await getSync().restoreAccount(r.session.guardianId);
+      const r = await auth.restoreAccount(token, userAgent(request), (id) =>
+        getSync().restoreAccount(id),
+      );
       return signedIn(ctx, r);
     }
     case "POST logout": {

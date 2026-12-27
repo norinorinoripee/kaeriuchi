@@ -5,6 +5,8 @@
  */
 
 export const REGION = "ap-northeast-1";
+/** CloudFront の証明書は、このリージョンに置く決まり（証明書だけ。データは置かない） */
+export const CERT_REGION = "us-east-1";
 
 export interface BedrockModels {
   analyze: string;
@@ -26,36 +28,26 @@ export interface EnvConfig {
   alertEmail: string;
   /** 同意の文・プライバシーポリシーに出す運営者の名前（個人。リポジトリには書かない） */
   operatorName: string;
-  /**
-   * アプリから AWS のサービスへの出口（2026-11-14 に決定）。
-   * public：公開サブネットに置く（β版）／endpoints：VPC エンドポイントだけ（本番）
-   */
-  egress: "public" | "endpoints";
-  /** アプリの台数（β版は1台） */
-  appCount: number;
-  /** データベースの大きさ（β版は db.t4g.micro・1台） */
-  dbInstanceType: string;
-  dbMultiAz: boolean;
-  /** WAF（β版は入れない・本番は入れる） */
-  waf: boolean;
-  /** 費用の知らせ（USD。AWS Budgets は USD で数える。β版は 1万円 ≒ 65 USD） */
+  /** アプリを動かす箱（1つで同時に何十人も受けられる）の数の上限。使われすぎたときの費用の歯止め */
+  maxEnvironments: number;
+  /** 費用の知らせ（USD。AWS Budgets は USD で数える。AI の分も入れて、β版は 3,000円 ≒ 20 USD） */
   budgetUsd: number;
   bedrockModels: BedrockModels;
   bedrockReasoning: BedrockReasoning;
-  /** ECR のイメージのタグ（git のコミット） */
-  imageTag: string;
-  /** 消す前だけ true。データベースなどの「消せない設定」を外す（scripts/deploy-beta.mjs の destroy） */
+  /** アプリの版（git のコミット） */
+  version: string;
+  /** 送ってあるアプリ（build/web.zip）の、S3 での名前と版（scripts/deploy-beta.mjs が入れる） */
+  code: { key: string; versionId: string };
+  /** 毎日の削除のプログラムがあるフォルダ（build/purge） */
+  purgeDir: string;
+  /** 消す前だけ true。データの表などの「消せない設定」を外す（scripts/deploy-beta.mjs の destroy） */
   allowDestroy: boolean;
 }
 
 export const BETA_DEFAULTS = {
   name: "KaeriuchiBeta",
-  egress: "public",
-  appCount: 1,
-  dbInstanceType: "t4g.micro",
-  dbMultiAz: false,
-  waf: false,
-  budgetUsd: 65,
+  maxEnvironments: 3,
+  budgetUsd: 20,
 } as const satisfies Partial<EnvConfig>;
 
 /** 国外で処理されることがあるもの。日本の中（東京・大阪）だけの "jp." は使える（BR-U2-2） */
@@ -105,11 +97,17 @@ export function betaConfigFromEnv(
       verify: reasoningOf("verify"),
       grade: reasoningOf("grade"),
     },
-    imageTag: env.KAERIUCHI_IMAGE_TAG?.trim() || "bootstrap",
+    // アプリを送る前（ドメインと置き場所だけを作るとき）は、仮の値
+    version: env.KAERIUCHI_VERSION?.trim() || "bootstrap",
+    code: {
+      key: env.KAERIUCHI_CODE_KEY?.trim() || "bootstrap",
+      versionId: env.KAERIUCHI_CODE_VERSION_ID?.trim() || "bootstrap",
+    },
+    purgeDir: env.KAERIUCHI_PURGE_DIR?.trim() || "test/fixture",
     allowDestroy: env.KAERIUCHI_ALLOW_DESTROY === "true",
   };
   // いまの認証情報（AWS_PROFILE）のアカウントが、指定したアカウントと違えば止める（社用と個人用の取り違えを防ぐ）。
-  // リージョンは、どのスタックも東京に固定している
+  // リージョンは、スタックごとに固定している（証明書のほかは、すべて東京）
   if (env.CDK_DEFAULT_ACCOUNT && env.CDK_DEFAULT_ACCOUNT !== config.account)
     throw new Error(
       `いまの認証情報のアカウント（${env.CDK_DEFAULT_ACCOUNT}）が、KAERIUCHI_AWS_ACCOUNT と違います。AWS_PROFILE を確かめてください`,

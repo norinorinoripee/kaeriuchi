@@ -15,7 +15,7 @@ function req(body: string | object, cookie?: string, origin = ORIGIN) {
     headers: {
       "content-type": "application/json",
       origin,
-      "x-forwarded-for": "203.0.113.9",
+      "x-kaeriuchi-client-ip": "203.0.113.9",
       ...(cookie ? { cookie } : {}),
     },
     body: typeof body === "string" ? body : JSON.stringify(body),

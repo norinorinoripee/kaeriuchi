@@ -5,7 +5,7 @@ import { SyncService } from "./service";
 import type { SyncStore } from "./store";
 
 /**
- * 同期の保存先の共通のテスト（U8-TEST-1）。メモリと Postgres の両方で同じテストを通す。
+ * 同期の保存先の共通のテスト（U8-TEST-1）。メモリと DynamoDB の両方で同じテストを通す。
  */
 
 export const G = "guardian-a";

@@ -182,14 +182,22 @@ export class AuthService {
     };
   }
 
-  /** アカウントの削除を取り消して、ログインする */
-  async restoreAccount(ticket: string, userAgent: string): Promise<NewSession> {
+  /**
+   * アカウントの削除を取り消して、ログインする。
+   * 先に記録を戻す（途中で失敗しても、削除の手続き中のままなので、もう一度ログインすればやり直せる）
+   */
+  async restoreAccount(
+    ticket: string,
+    userAgent: string,
+    restoreRecords: (guardianId: string) => Promise<void> = async () => {},
+  ): Promise<NewSession> {
     const guardianId = await this.store.takeChallenge(
       `restore:${ticket}`,
       this.now(),
     );
     const g = guardianId && (await this.store.getGuardian(guardianId));
     if (!g || g.deletedAt === undefined) throw new AuthError("invalid");
+    await restoreRecords(g.id);
     await this.store.setGuardianDeleted(g.id, null);
     return { ...(await this.newSession(g.id, userAgent)), email: g.email };
   }
