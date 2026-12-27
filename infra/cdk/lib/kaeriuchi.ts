@@ -44,7 +44,7 @@ export function buildKaeriuchi(app: App, config: EnvConfig) {
     },
     { env },
   );
-  const ops = new OpsStack(app, n("Ops"), config, appStack, { env });
+  const ops = new OpsStack(app, n("Ops"), config, appStack, mail, { env });
 
   for (const s of [zone, cert, code, mail, data, appStack, ops]) {
     Tags.of(s).add("app", "kaeriuchi");

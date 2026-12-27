@@ -38,6 +38,7 @@ export interface AppDeps {
     identity: ses.IEmailIdentity;
     configurationSet: ses.IConfigurationSet;
     mailFrom: string;
+    support: string;
   };
 }
 
@@ -157,7 +158,7 @@ export class AppStack extends Stack {
           MAIL_FROM: deps.mail.mailFrom,
           OPERATOR_NAME: config.operatorName,
           // 問い合わせは、サブドメインの専用のアドレス（2026-11-17 に決定）
-          SUPPORT_EMAIL: `support@${config.domain}`,
+          SUPPORT_EMAIL: deps.mail.support,
           BEDROCK_MODEL_ANALYZE: config.bedrockModels.analyze,
           BEDROCK_MODEL_GENERATE: config.bedrockModels.generate,
           BEDROCK_MODEL_VERIFY: config.bedrockModels.verify,

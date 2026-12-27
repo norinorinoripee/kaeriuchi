@@ -17,6 +17,7 @@ export class OpsStack extends Stack {
     id: string,
     config: EnvConfig,
     app: { functionName: string; endpointName: string; purge: lambda.Function },
+    mail: { forward: lambda.Function },
     props: StackProps,
   ) {
     super(scope, id, props);
@@ -102,6 +103,16 @@ export class OpsStack extends Stack {
       app.purge.metricErrors({ period: Duration.hours(1), statistic: "Sum" }),
       1,
       "毎日の削除が失敗した",
+      { evaluationPeriods: 1 },
+    );
+    alarm(
+      "SupportMailFailed",
+      mail.forward.metricErrors({
+        period: Duration.hours(1),
+        statistic: "Sum",
+      }),
+      1,
+      "問い合わせのメールを転送できなかった（もとのメールは S3 に14日残る・docs/deploy.md）",
       { evaluationPeriods: 1 },
     );
   }

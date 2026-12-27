@@ -25,6 +25,7 @@ export default defineConfig({
         "server/problems/**/*.ts",
         "server/auth/**/*.ts",
         "server/sync/**/*.ts",
+        "server/support/**/*.ts",
       ],
       exclude: [
         "**/*.test.ts",

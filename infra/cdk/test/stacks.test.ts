@@ -369,6 +369,56 @@ describe("β版の構成", () => {
     });
   });
 
+  it("問い合わせ：support@ だけを受け取り、S3 に14日置き、運営者にだけ転送する", () => {
+    t.mail.hasResourceProperties("AWS::Route53::RecordSet", {
+      Name: "kaeriuchi.example.jp.",
+      Type: "MX",
+      ResourceRecords: ["10 inbound-smtp.ap-northeast-1.amazonaws.com"],
+    });
+    t.mail.hasResourceProperties("AWS::SES::ReceiptRule", {
+      Rule: Match.objectLike({
+        Enabled: true,
+        Recipients: ["support@kaeriuchi.example.jp"],
+        ScanEnabled: true,
+        TlsPolicy: "Require",
+        // 先に S3 に置いてから、転送を動かす
+        Actions: [
+          { S3Action: Match.objectLike({ ObjectKeyPrefix: "inbox/" }) },
+          { LambdaAction: Match.objectLike({ InvocationType: "Event" }) },
+        ],
+      }),
+    });
+    t.mail.hasResourceProperties("AWS::S3::Bucket", {
+      LifecycleConfiguration: {
+        Rules: [Match.objectLike({ ExpirationInDays: 14, Status: "Enabled" })],
+      },
+      PublicAccessBlockConfiguration: Match.objectLike({
+        BlockPublicPolicy: true,
+      }),
+    });
+    t.mail.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Sid: "ForwardToOperatorOnly",
+            Condition: {
+              StringEquals: {
+                "ses:FromAddress": "support@kaeriuchi.example.jp",
+              },
+              "ForAllValues:StringEquals": {
+                "ses:Recipients": ["alerts@example.jp"],
+              },
+            },
+          }),
+        ]),
+      },
+    });
+    // 転送に失敗したら知らせる
+    t.ops.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      AlarmDescription: Match.stringLikeRegexp("問い合わせのメール"),
+    });
+  });
+
   it("費用は月 20 USD（約3,000円）で知らせる", () => {
     t.ops.hasResourceProperties("AWS::Budgets::Budget", {
       Budget: Match.objectLike({

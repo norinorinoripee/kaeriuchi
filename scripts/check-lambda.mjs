@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,6 +42,76 @@ const settings = {
   DYNAMO_AUTH_TABLE: `auth-${id}`,
   DYNAMO_RECORDS_TABLE: `records-${id}`,
 };
+
+/** 問い合わせのメール：AWS のかわりの小さなサーバーにつないで、転送と、受け取りの開始を動かす */
+async function checkSupportMail() {
+  const seen = [];
+  const xml = (body) => `<?xml version="1.0" encoding="UTF-8"?>${body}`;
+  const fake = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks).toString();
+    const { pathname, searchParams } = new URL(req.url, "http://fake");
+    seen.push({ pathname, body });
+    if (pathname === "/v2/email/outbound-emails") {
+      res.setHeader("content-type", "application/json");
+      return res.end('{"MessageId":"sent"}');
+    }
+    if (pathname === "/cloudformation") return res.end();
+    if (pathname.endsWith("/inbox/m1"))
+      return res.end("From: parent@example.com\r\nSubject: hi\r\n\r\nhelp");
+    res.setHeader("content-type", "application/xml");
+    if (searchParams.get("list-type") === "2")
+      return res.end(
+        xml(
+          `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>inbox/m1</Key><LastModified>${new Date().toISOString()}</LastModified></Contents></ListBucketResult>`,
+        ),
+      );
+    const action = new URLSearchParams(body).get("Action");
+    return res.end(
+      xml(
+        `<${action}Response xmlns="http://ses.amazonaws.com/doc/2010-12-01/"><${action}Result/></${action}Response>`,
+      ),
+    );
+  });
+  await new Promise((ok) => fake.listen(0, "127.0.0.1", ok));
+  const url = `http://127.0.0.1:${fake.address().port}`;
+  Object.assign(process.env, {
+    AWS_ENDPOINT_URL: url,
+    AWS_ACCESS_KEY_ID: "local",
+    AWS_SECRET_ACCESS_KEY: "local",
+    INBOX_BUCKET: "bucket",
+    INBOX_PREFIX: "inbox/",
+    SUPPORT_EMAIL: "support@example.com",
+    FORWARD_TO: "operator@example.com",
+  });
+  try {
+    const support = createRequire(import.meta.url)(
+      join(ROOT, "build/support/index.js"),
+    );
+    await support.forward({
+      Records: [{ ses: { mail: { messageId: "m1" }, receipt: {} } }],
+    });
+    const sent = JSON.parse(
+      seen.find((s) => s.pathname === "/v2/email/outbound-emails").body,
+    );
+    assert.deepEqual(sent.Destination.ToAddresses, ["operator@example.com"]);
+    const raw = Buffer.from(sent.Content.Raw.Data, "base64").toString();
+    assert.match(raw, /Reply-To: parent@example\.com\r\n/);
+    assert.match(raw, /\r\n\r\nhelp$/);
+
+    await support.activate({
+      RequestType: "Create",
+      ResponseURL: `${url}/cloudformation`,
+      ResourceProperties: { RuleSetName: "mine" },
+    });
+    assert(seen.some((s) => /SetActive.*RuleSetName=mine/.test(s.body)));
+    assert.equal(JSON.parse(seen.at(-1).body).Status, "SUCCESS");
+  } finally {
+    fake.closeAllConnections();
+    fake.close();
+  }
+}
 
 const dir = mkdtempSync(join(tmpdir(), "kaeriuchi-lambda-"));
 execFileSync("unzip", ["-q", join(ROOT, "build/web.zip"), "-d", dir]);
@@ -113,6 +184,8 @@ try {
     join(ROOT, "build/purge/index.js"),
   );
   assert.deepEqual(await handler(), { records: 1, guardians: 0 });
+
+  await checkSupportMail();
   console.log("Lambda に置く形で動きました");
 } finally {
   app.kill();

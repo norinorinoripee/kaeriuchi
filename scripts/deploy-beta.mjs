@@ -179,7 +179,11 @@ async function deployApp(domain) {
   });
   const zip = join(ROOT, "build", "web.zip");
   const purgeDir = join(ROOT, "build", "purge");
-  if (!existsSync(zip) || !existsSync(join(purgeDir, "index.js")))
+  const supportDir = join(ROOT, "build", "support");
+  if (
+    !existsSync(zip) ||
+    ![purgeDir, supportDir].every((d) => existsSync(join(d, "index.js")))
+  )
     fail("先に pnpm build と pnpm build:lambda を実行してください");
 
   // NS が反映されていないと、証明書の確認が終わらず、デプロイが止まったままになる
@@ -203,6 +207,7 @@ async function deployApp(domain) {
     KAERIUCHI_CODE_KEY: key,
     KAERIUCHI_CODE_VERSION_ID: await sendPackage(bucket, key, zip),
     KAERIUCHI_PURGE_DIR: purgeDir,
+    KAERIUCHI_SUPPORT_DIR: supportDir,
   });
   // 3. 構成とアプリ
   await cdkDeploy("Zone", "Cert", "Code", "Mail", "Data", "App", "Ops");

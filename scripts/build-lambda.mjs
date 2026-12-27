@@ -2,6 +2,7 @@
  * AWS Lambda に置くものを作る（docs/deploy.md）。先に pnpm build（standalone）を行う。
  * - build/web.zip：アプリ。Next.js の standalone の出力・静的なファイルと、入口（lambda/web.cjs）
  * - build/purge/index.js：毎日の削除（lambda/purge.ts を1つのファイルにまとめる）
+ * - build/support/index.js：問い合わせのメールの転送（lambda/support.ts。同じくまとめる）
  *
  * 依存は、つなぎ（シンボリックリンク）のない形で入れておく：
  *   pnpm install --frozen-lockfile --config.node-linker=hoisted
@@ -63,8 +64,11 @@ if (mb > MAX_ZIP_MB)
   fail(`web.zip が大きすぎます（${mb.toFixed(1)}MB。上限 ${MAX_ZIP_MB}MB）`);
 
 await build({
-  entryPoints: [join(ROOT, "lambda/purge.ts")],
-  outfile: join(OUT, "purge/index.js"),
+  entryPoints: {
+    "purge/index": join(ROOT, "lambda/purge.ts"),
+    "support/index": join(ROOT, "lambda/support.ts"),
+  },
+  outdir: OUT,
   tsconfig: join(ROOT, "tsconfig.json"),
   bundle: true,
   platform: "node",
@@ -75,4 +79,6 @@ await build({
   conditions: ["react-server"],
   logLevel: "warning",
 });
-console.log(`build/web.zip（${mb.toFixed(1)}MB）と build/purge を作りました`);
+console.log(
+  `build/web.zip（${mb.toFixed(1)}MB）と build/purge・build/support を作りました`,
+);
