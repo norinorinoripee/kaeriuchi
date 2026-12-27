@@ -403,7 +403,7 @@ describe("スキーマの移行（v1 → 最新）", () => {
 
     const v2 = new KaeriuchiDB(name);
     await v2.open();
-    expect(v2.verno).toBe(4);
+    expect(v2.verno).toBe(5);
     expect(await v2.meta.get("k")).toEqual({ key: "k", value: 1 });
     expect(await v2.mistakes.count()).toBe(0);
     await v2.delete();

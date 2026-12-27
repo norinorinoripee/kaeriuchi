@@ -52,6 +52,7 @@ export async function POST(request: Request) {
       provider: config.AI_PROVIDER,
       latencyMs: 0,
       outcome: "rejected",
+      reasons: { [`image:${image.error}`]: 1 },
     });
     return errorResponse(
       image.error === "metadata" ? "image_metadata" : "bad_request",
@@ -63,6 +64,11 @@ export async function POST(request: Request) {
     return errorResponse("ai_unavailable", requestId);
 
   const started = Date.now();
+  // 形が合わなかった理由（「analyze:max_tokens:…」）だけを数える。読み取った文字は残さない
+  const reasons: Record<string, number> = {};
+  const onInvalid = (why: string) => {
+    reasons[why] = (reasons[why] ?? 0) + 1;
+  };
   try {
     const subjectHint = subject?.success ? subject.data : undefined;
     const { value: raw, usage } = await getProvider(config).analyzeMistake(
@@ -72,7 +78,7 @@ export async function POST(request: Request) {
         subjectHint,
         mistakeTypeCatalog: mistakeTypeCatalog(subjectHint, grade.data),
       },
-      { requestId, signal },
+      { requestId, signal, onInvalid },
     );
     // 名前などは伏せ字にしてから返す。伏せる前の文字は返さない・残さない（US-3.3）
     const { value, kinds } = redactAnalysis(raw);
@@ -84,6 +90,7 @@ export async function POST(request: Request) {
       latencyMs: Date.now() - started,
       outcome: "ok",
       piiKinds: kinds,
+      reasons,
       usage,
     });
     return NextResponse.json(
@@ -112,6 +119,7 @@ export async function POST(request: Request) {
           : code === "invalid_output"
             ? "invalid_output"
             : "error",
+      reasons,
     });
     return errorResponse(code, requestId);
   }

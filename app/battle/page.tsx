@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, generate, gradeFreeText } from "@/client/ai/api";
+import { ApiError, gradeFreeText } from "@/client/ai/api";
 import { mistakeType } from "@/client/ai/catalog";
+import { battleProblems, forgetPrepared } from "@/client/ai/prepare";
 import { flushRegrades } from "@/client/ai/regrade";
 import { markSheetRun, parseBattleHash } from "@/client/battle/sheet-run";
 import { useHashId } from "@/client/pwa/hash-id";
@@ -121,24 +122,13 @@ function BattleBody({
         return chain;
       };
       try {
-        await generate(
+        // 登録したあと裏で作ってあれば、それを使う
+        await battleProblems(
           {
-            analysis: {
-              subject: mistake.subject,
-              unit: mistake.unit,
-              question: mistake.question,
-              childAnswer: mistake.childAnswer,
-              correctAnswer: mistake.correctAnswer,
-              mistakeTypeId: mistake.mistakeTypeId,
-              explanation: mistake.explanation,
-              confidence: { question: 1, childAnswer: 1, correctAnswer: 1 },
-              piiDetected: false,
-              gradingMarksFound: false,
-            },
+            mistake,
             grade: child.grade,
             // 再来とれんしゅうは、前とは違う問題を2問（BR-45-3）
             mode: mode === "first" ? "first" : "revisit",
-            avoid: mistake.usedPrompts,
           },
           onProblem,
           ctrl.signal,
@@ -179,6 +169,7 @@ function BattleBody({
       if (state.phase === "finished" && !finished.current) {
         finished.current = true;
         saved = await finishBattle(saved);
+        await forgetPrepared(saved.mistakeId);
         if (sheetId) markSheetRun(sheetId, saved.mistakeId);
       }
       setBattle(saved);

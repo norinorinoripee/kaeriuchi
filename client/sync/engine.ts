@@ -139,6 +139,7 @@ async function deleteChildLocally(db: KaeriuchiDB, childId: string) {
   await db.mistakes.bulkDelete(ids.mistake);
   await db.battles.bulkDelete(ids.battle);
   await db.sheets.bulkDelete(ids.sheet);
+  await db.prepared.where("childId").equals(childId).delete();
   await db.outbox
     .filter(
       (i) =>
@@ -160,6 +161,7 @@ async function applyPulled(db: KaeriuchiDB, changes: PulledChange[]) {
       db.sheets,
       db.mistakes,
       db.battles,
+      db.prepared,
       db.outbox,
       db.meta,
     ],

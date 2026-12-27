@@ -6,12 +6,21 @@ import type {
   ProblemReport,
   Sheet,
 } from "@/shared/battle";
-import { SUBJECT_LABELS } from "@/shared/problem";
+import { SUBJECT_LABELS, type VerifiedProblem } from "@/shared/problem";
 import type { ChildProfile, Guardian, OutboxItem } from "@/shared/schemas";
 
 export interface MetaRow {
   key: string;
   value: unknown;
+}
+
+/** 裏で作っておいた、初めてのバトルの問題 */
+export interface PreparedProblems {
+  mistakeId: string;
+  childId: string;
+  /** 作ったときのタイプ。選び直していたら使わない */
+  mistakeTypeId: string;
+  problems: VerifiedProblem[];
 }
 
 /**
@@ -20,6 +29,7 @@ export interface MetaRow {
  * v2（U4・U5）：ミスモン、バトル、あとで採点し直す答え。v1 のデータはそのまま残る。
  * v3（U6）：テスト。v2 のミスモンは、子ども・教科・登録した日ごとにテストを作って入れる。
  * v4（U8）：報告。送信待ちから送ったあとも、保護者メニューの一覧に残す。v3 の送信待ちの報告を入れる。
+ * v5（Issue 42）：登録したあと裏で作っておいた、初めてのバトルの問題。端末の中だけに置き、同期しない。
  */
 export class KaeriuchiDB extends Dexie {
   guardian!: EntityTable<Guardian, "id">;
@@ -32,6 +42,8 @@ export class KaeriuchiDB extends Dexie {
   sheets!: EntityTable<Sheet, "id">;
   /** n：入れた順（新しい順に並べるため） */
   reports!: EntityTable<ProblemReport & { n?: number }, "n">;
+
+  prepared!: EntityTable<PreparedProblems, "mistakeId">;
 
   constructor(name = "kaeriuchi") {
     super(name);
@@ -99,6 +111,8 @@ export class KaeriuchiDB extends Dexie {
           .table<ProblemReport>("reports")
           .bulkAdd(items.map((i) => i.payload as ProblemReport));
       });
+    // 表を足すだけなので、移しかえは要らない
+    this.version(5).stores({ prepared: "mistakeId, childId" });
   }
 }
 

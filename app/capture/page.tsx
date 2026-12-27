@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, analyzeImage, classify } from "@/client/ai/api";
 import { mistakeType } from "@/client/ai/catalog";
+import { prepareProblems } from "@/client/ai/prepare";
 import { type Crop, exportFrame } from "@/client/capture/export";
 import {
   discardPhoto,
@@ -280,6 +281,7 @@ function Capture({ child }: { child: ChildProfile }) {
         subject,
         mistakes,
       });
+      prepareProblems(result.mistakes);
       discardAll();
       setSaved(result);
       setStep("done");
