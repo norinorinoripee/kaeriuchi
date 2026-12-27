@@ -46,7 +46,11 @@ export interface GenerateInput {
   roles: ProblemRole[];
   mode: "first" | "revisit" | "boss";
   avoid: string[];
+  /** 同じ役割をもう1問作るとき、前と違う題材を選ばせるための番号（なければ役割ごとの決まった番号） */
+  pick?: number;
 }
+
+export type WrittenIn = "hiragana" | "kanji" | "english";
 
 export interface ClassifyInput {
   subject: Subject;
@@ -86,6 +90,8 @@ export interface AIProvider {
     input: {
       problem: Omit<ProblemDraft, "answer" | "explanation">;
       grade: Grade;
+      /** 短い文の答えの、文字の種類。「光合成」と「こうごうせい」の違いで落ちるのを防ぐ */
+      writtenIn?: WrittenIn;
     },
     ctx: CallContext,
   ): Promise<WithUsage<SolveResult>>;

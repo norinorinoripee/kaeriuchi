@@ -126,6 +126,48 @@
         "piiDetected": false,
         "gradingMarksFound": true
       }
+    },
+    {
+      "id": "math-remainder-01",
+      "grade": "e3",
+      "mode": "first",
+      "analysis": {
+        "subject": "math",
+        "unit": "あまりのあるわり算",
+        "question": "23 ÷ 3 = ?",
+        "childAnswer": "6あまり5",
+        "correctAnswer": "7あまり2",
+        "mistakeTypeId": "math.division.remainder",
+        "explanation": "あまりが、わる数より大きくなっている",
+        "piiDetected": false,
+        "gradingMarksFound": false,
+        "confidence": {
+          "question": 1,
+          "childAnswer": 1,
+          "correctAnswer": 1
+        }
+      }
+    },
+    {
+      "id": "social-term-01",
+      "grade": "e5",
+      "mode": "first",
+      "analysis": {
+        "subject": "social",
+        "unit": "日本の地理",
+        "question": "日本でいちばん長い川は何ですか。",
+        "childAnswer": "利根川",
+        "correctAnswer": "信濃川",
+        "mistakeTypeId": "social.term.confusion",
+        "explanation": "長さの順番を取り違えている",
+        "piiDetected": false,
+        "gradingMarksFound": false,
+        "confidence": {
+          "question": 1,
+          "childAnswer": 1,
+          "correctAnswer": 1
+        }
+      }
     }
   ]
 }

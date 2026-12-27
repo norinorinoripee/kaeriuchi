@@ -15,6 +15,10 @@ export interface AiCallLog {
   /** 生成：通った数・落とした数（中身は出さない） */
   verified?: number;
   rejected?: number;
+  /** 生成：落とした理由・失敗したエラー・形が合わなかった理由ごとの数（問題文や答えは出さない） */
+  reasons?: Record<string, number>;
+  /** 生成：1問目が届くまでの時間 */
+  firstProblemMs?: number;
   /** 解析：伏せ字にした種類の数（文字は出さない・U3-PRIV-3） */
   piiKinds?: number;
   provider: string;

@@ -169,9 +169,11 @@ export function createMockProvider(): AIProvider {
       // 今は算数の問題だけを返す（どの教科でも、流れを確かめられるように）
       const used = new Set(input.avoid);
       for (const role of input.roles) {
-        const problem = PROBLEMS.find(
+        const left = PROBLEMS.filter(
           (p) => p.role === role && !used.has(p.prompt),
         );
+        // 4番目からの題材は、同じ役割のもう1問（予備・作り直し）
+        const problem = (input.pick ?? 1) > 3 ? (left[1] ?? left[0]) : left[0];
         if (!problem) continue;
         used.add(problem.prompt);
         yield { value: problem, usage: usage("mock-generate") };

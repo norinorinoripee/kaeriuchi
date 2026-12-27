@@ -1,6 +1,6 @@
 import { GRADE_LABELS } from "@/domain/profile/grade";
 import type { Grade } from "@/shared/constants";
-import type { ClassifyInput, GenerateInput } from "../provider";
+import type { ClassifyInput, GenerateInput, WrittenIn } from "../provider";
 import type { MistakeTypeSummary, ProblemDraft, ProblemRole } from "../schemas";
 
 /**
@@ -64,14 +64,23 @@ const PICK: Record<ProblemRole, number> = {
   stretch: 3,
 };
 
+const WRITTEN_IN: Record<WrittenIn, string> = {
+  hiragana: "ひらがなで答える",
+  kanji: "漢字を使って答える",
+  english: "英語で答える",
+};
+
 /**
  * 検証役に見せる、答え方の形式。正解が書いてある項目（acceptable・model）は渡さない。
  * 渡すと、検証役が解かずに書き写せてしまい、検証にならない。
  */
-function shownFormat(f: ProblemDraft["format"]) {
+function shownFormat(f: ProblemDraft["format"], writtenIn?: WrittenIn) {
   switch (f.kind) {
     case "text":
-      return { kind: f.kind };
+      return {
+        kind: f.kind,
+        ...(writtenIn ? { note: WRITTEN_IN[writtenIn] } : {}),
+      };
     case "self-check":
       return { kind: f.kind, note: "手で書く問題。書く文字を答える" };
     default:
@@ -110,7 +119,7 @@ export const classifyPrompt: Prompt<
 export const generatePrompt: Prompt<
   Omit<GenerateInput, "roles"> & { role: ProblemRole }
 > = {
-  id: "generate@5",
+  id: "generate@6",
   system: `${COMMON_RULES}
 
 あなたの役割：子どもが間違えた問題と、その間違いのタイプから、専用の練習問題（かえりうち問題）を1問作ります。
@@ -129,11 +138,11 @@ export const generatePrompt: Prompt<
 - ヒントは2段階までにし、答えをそのまま書かないでください。
 - 子どもの名前、学校名など、個人を表す言葉は使わないでください。
 - ruby には、問題文・ヒント・解説・選択肢に出てくる、漢字を含む語と、その文の中での読み（ひらがな）を入れてください（例：{"word":"分母","reading":"ぶんぼ"}）。学年で習っていない漢字の語を優先し、30語までにしてください。答えには付けないでください。`,
-  user: ({ analysis, grade, role, mode, avoid }) =>
+  user: ({ analysis, grade, role, mode, avoid, pick = PICK[role] }) =>
     [
       `学年：${GRADE_LABELS[grade]}`,
       `作る問題の種類：${ROLE_TEXT[role]}（role は ${role}）`,
-      `題材（数字の組・語句）の候補を3つ考え、${PICK[role]}番目を使ってください。候補は出力しないでください。`,
+      `題材（数字の組・語句）の候補を${Math.max(3, pick)}つ考え、${pick}番目を使ってください。候補は出力しないでください。`,
       `モード：${mode === "revisit" ? "再来（前とは違う問題にする）" : "初回"}`,
       `間違いのタイプ：${analysis.mistakeTypeId}`,
       ...(avoid.length > 0
@@ -155,19 +164,20 @@ export const generatePrompt: Prompt<
 export const solvePrompt: Prompt<{
   problem: Omit<ProblemDraft, "answer" | "explanation">;
   grade: Grade;
+  writtenIn?: WrittenIn;
 }> = {
-  id: "solve@4",
+  id: "solve@5",
   system: `${COMMON_RULES}
 
 あなたの役割：検証役として、渡された問題を自分で解き、正しい答えを返します。
 - 答えは、問題の答え方の形式に合わせてください（数値なら数値、選択式なら選択肢の文字そのもの、並べ替えなら単語を正しい順に空白でつないだ文）。
 - 正しい答えが1つに決まらない問題、問題として成り立っていない問題（文字が化けている、空欄に入る言葉の手がかりがなく、ほかの言葉でも成り立つ など）なら、answer を空にしてください。
 - appropriate には、この問題が日本の小中学生向けとして適切か（不適切な言葉や話題、個人を表す言葉がないか）を入れてください。`,
-  user: ({ problem, grade }) =>
+  user: ({ problem, grade, writtenIn }) =>
     [
       `学年：${GRADE_LABELS[grade]}`,
       `問題：${problem.prompt}`,
-      `答え方の形式：${JSON.stringify(shownFormat(problem.format))}`,
+      `答え方の形式：${JSON.stringify(shownFormat(problem.format, writtenIn))}`,
     ].join("\n"),
 };
 

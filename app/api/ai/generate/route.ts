@@ -39,13 +39,26 @@ export async function POST(request: Request) {
         controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
       let verified = 0;
       let rejected = 0;
+      let firstProblemMs: number | undefined;
+      const reasons: Record<string, number> = {};
+      const count = (reason: string) => {
+        reasons[reason] = (reasons[reason] ?? 0) + 1;
+      };
       let outcome: "ok" | "timeout" | "invalid_output" | "error" = "ok";
       try {
         for await (const line of runPipeline(
           provider,
           body.data,
-          { requestId, signal },
           {
+            requestId,
+            signal,
+            // 「generate:max_tokens:…」の、役割と止まった理由だけを数える
+            onInvalid: (why) =>
+              count(`invalid:${why.split(":").slice(0, 2).join(":")}`),
+          },
+          {
+            onReject: count,
+            onFail: (name) => count(`failed:${name}`),
             onUsage: (role, u) => {
               const t = totals[role];
               t.model = u.model;
@@ -59,7 +72,7 @@ export async function POST(request: Request) {
             verified = line.meta.verified;
             rejected = line.meta.rejected;
             if (line.meta.timedOut) outcome = "timeout";
-          }
+          } else firstProblemMs ??= Date.now() - started;
           send(line);
         }
       } catch (e) {
@@ -83,6 +96,8 @@ export async function POST(request: Request) {
           usage: totals.generate,
           verified,
           rejected,
+          reasons,
+          firstProblemMs,
         });
         if (totals.verify.model) {
           logAiCall({
