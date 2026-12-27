@@ -209,7 +209,7 @@ export async function deleteChild(id: string): Promise<void> {
   const { [id]: _removed, ...rules } = guardian.rules;
   await db.transaction(
     "rw",
-    [db.children, db.mistakes, db.battles, db.sheets, db.outbox],
+    [db.children, db.mistakes, db.battles, db.sheets, db.prepared, db.outbox],
     async () => {
       // 端末の中からはすぐに消す（BR-4.3）。クラウドの削除は、ログインし直してからアカウントの API で行う（U8-SEC-7）
       await db.children.delete(id);
@@ -228,6 +228,7 @@ export async function deleteChild(id: string): Promise<void> {
       await db.mistakes.bulkDelete(mistakeIds);
       await db.battles.bulkDelete(battleIds);
       await db.sheets.bulkDelete(sheetIds);
+      await db.prepared.where("childId").equals(id).delete();
       // まだ送っていない、この子のミスモンとバトルの変更は、送らない
       await db.outbox
         .filter(
@@ -399,6 +400,7 @@ export async function deleteAllLocalData(): Promise<void> {
       db.regrades,
       db.sheets,
       db.reports,
+      db.prepared,
     ],
     async () => {
       await Promise.all([
@@ -411,6 +413,7 @@ export async function deleteAllLocalData(): Promise<void> {
         db.regrades.clear(),
         db.sheets.clear(),
         db.reports.clear(),
+        db.prepared.clear(),
       ]);
     },
   );

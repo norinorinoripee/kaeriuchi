@@ -17,6 +17,7 @@
 | `domain/battle/grading/` | 端末での採点。数値（値が同じなら正解。約分・小数・帯分数の条件）、選択式、短い文（似ていれば「unsure」）、並べ替え、自己採点（BR-45-7） |
 | `domain/battle/state.ts` | バトルの規則（3回まで、ヒント2段階、ダメージ 100・70・40、「おなじ」は 40、「あってるのに ×」は1回のバトルで1問まで 100、撃破・あと一歩）（BR-45-4〜6・8） |
 | `client/store/db.ts`、`battle-repo.ts` | IndexedDB のスキーマ v2（ミスモン、バトル、あとで採点し直す答え）。報告は送信待ち（outbox）に入れる。子どもの削除・全部の削除・書き出しにも入れた |
+| `client/ai/prepare.ts` | 登録したあと、初回の問題を裏で作っておく。バトルは、作ってある分・作っている途中の分・新しく作る分のどれかを受け取る（BR-45-3、Issue 42） |
 | `client/ai/api.ts`、`regrade.ts` | AI の API を呼ぶ。問題を1問ずつ受け取る。通信が戻ったら「おなじ？」の答えを AI で採点し直して記録する |
 | `app/mistakes/new`（S-20）、`app/mistakes/found`（S-21）、`app/battle`（S-22・S-23）、`app/parent/reports` | 画面。ホームに「てで いれる」と、まだ倒していないミスモンの一覧を足した |
 | `components/battle/` | 仮のミスモン（SVG）、HP のバー、答え方ごとの入力、「あれ？おかしいかも」 |

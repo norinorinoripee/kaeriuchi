@@ -95,6 +95,26 @@ test("手で入れた間違いのミスモンを、かえりうち問題で撃�
   await expectNoA11yViolations(page);
 });
 
+test("登録したあと裏で問題を作っておくので、たたかうを押すとすぐ始まる", async ({
+  page,
+}) => {
+  await toHome(page);
+  let requests = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/ai/generate")) requests++;
+  });
+  const ready = page.waitForResponse("**/api/ai/generate");
+  await enterMistake(page);
+  await (await ready).finished();
+
+  // 画面を開き直しても、端末に残っている
+  await page.reload();
+  await page.getByRole("link", { name: "⚔️ たたかう" }).click();
+  await expect(page.getByText("1/5 + 1/2 = ?")).toBeVisible();
+  await expect(page.getByText("1もんめ / 3もん")).toBeVisible();
+  expect(requests).toBe(1);
+});
+
 test("途中でやめても、つづきから再開できる。3回間違えると答えを見せて「あと一歩」", async ({
   page,
 }) => {

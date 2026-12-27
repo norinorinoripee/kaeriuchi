@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { ApiError, classify } from "@/client/ai/api";
+import { prepareProblems } from "@/client/ai/prepare";
 import { useNav } from "@/client/pwa/navigate";
 import {
   createMistake,
@@ -150,6 +151,7 @@ function NewMistake({ child }: { child: ChildProfile }) {
         classified: res.result,
         classifiedBy: res.meta,
       });
+      prepareProblems([m]);
       writeLastSheet(sheetId);
       router.push(`/mistakes/found#${m.id}`);
     } catch (e) {

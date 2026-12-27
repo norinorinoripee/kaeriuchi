@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { mistakeType, mistakeTypesFor } from "@/client/ai/catalog";
+import { prepareAgain } from "@/client/ai/prepare";
 import { battleHref } from "@/client/battle/sheet-run";
 import { useWords } from "@/client/battle/words";
 import { useHashId } from "@/client/pwa/hash-id";
@@ -77,6 +78,8 @@ function Found({ id }: { id: string }) {
               onClick={async () => {
                 setMistake(await changeMistakeType(mistake.id, o.id));
                 setChoosing(false);
+                if (o.id !== mistake.mistakeTypeId)
+                  await prepareAgain(mistake.id);
               }}
             >
               {o.label}
