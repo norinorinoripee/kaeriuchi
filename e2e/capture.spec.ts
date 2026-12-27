@@ -96,6 +96,36 @@ test("テストの写真から、囲んだ2問をまとめて登録できる。�
     };
   });
 
+  // iPhone の Safari と同じように、キャンバスから作った JPEG に Exif と IPTC の区切りを付ける
+  // （Linux で動くテスト用の WebKit は付けないので、まねる）
+  await page.addInitScript(() => {
+    const orig = HTMLCanvasElement.prototype.toBlob;
+    const segment = (marker: number, text: string) => {
+      const body = new TextEncoder().encode(text);
+      return new Uint8Array([0xff, marker, 0, body.length + 2, ...body]);
+    };
+    HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+      orig.call(
+        this,
+        (blob) =>
+          done(
+            blob &&
+              new Blob(
+                [
+                  blob.slice(0, 2),
+                  segment(0xe1, "Exif\0\0MM"),
+                  segment(0xed, "Photoshop 3.0\0"),
+                  blob.slice(2),
+                ],
+                { type: blob.type },
+              ),
+          ),
+        type,
+        quality,
+      );
+    };
+  });
+
   await toHome(page);
   await page.getByRole("link", { name: "📷 ミスモンを よぶ" }).click();
   await expect(page).toHaveURL(/\/capture$/);

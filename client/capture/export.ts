@@ -1,4 +1,5 @@
 import { fitWithin, type Rect } from "@/domain/capture/geometry";
+import { stripJpegMetadata } from "@/domain/capture/strip-metadata";
 import type { Photo } from "./photo";
 import { drawStrokes, type Stroke } from "./redact";
 
@@ -6,7 +7,7 @@ import { drawStrokes, type Stroke } from "./redact";
  * 枠を切り抜いて、送る画像にする（FR-2.4・2.5d、U3-PRIV-2）。
  * - 縮めた写真から枠の範囲だけを写し、かくすペンの線を黒で上から描く
  * - 長い辺 1600px まで、JPEG（品質 0.85）。2MB を超えたら品質を下げる
- * - 描き直すので、撮影の情報（位置など）は付かない
+ * - 描き直すので、撮影の情報（位置など）は付かない。iPhone の Safari が付ける Exif の区切りも外す
  */
 
 export const CROP_MAX_SIDE = 1600;
@@ -51,7 +52,11 @@ export async function exportFrame(
   ctx.restore();
   try {
     for (const q of QUALITIES) {
-      const blob = await toBlob(canvas, q);
+      const raw = await toBlob(canvas, q);
+      const blob = new Blob(
+        [stripJpegMetadata(new Uint8Array(await raw.arrayBuffer()))],
+        { type: raw.type },
+      );
       if (blob.size <= CROP_MAX_BYTES || q === QUALITIES.at(-1))
         return { blob, ...size };
     }
