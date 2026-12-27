@@ -1,9 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { solvePrompt } from "@/server/ai/prompts";
 import type { AIProvider, GenerateInput } from "@/server/ai/provider";
 import { createMockProvider } from "@/server/ai/providers/mock/index";
 import type { MistakeAnalysis, ProblemDraft } from "@/server/ai/schemas";
 import type { GenerateLine } from "@/shared/problem";
-import { type PipelineInput, type RejectReason, runPipeline } from "./pipeline";
+import {
+  GENERATE_TIMEOUT_MS,
+  type PipelineInput,
+  type RejectReason,
+  runPipeline,
+} from "./pipeline";
 
 const analysis: MistakeAnalysis = {
   subject: "math",
@@ -39,7 +45,7 @@ const p = (over: Partial<ProblemDraft>): ProblemDraft => ({
 
 /**
  * 呼ばれるたびに、決めた問題を返す偽物の AI。
- * rounds[i] は i 回目の生成で返す問題。solve は answers の答えを返す（なければ作った答え）。
+ * 1回の呼び出しで1問。rounds を1列に並べ、呼ばれた順に返す（なくなったら何も返さない）。solve は answers の答えを返す（なければ作った答え）。
  */
 function fake(opts: {
   rounds: ProblemDraft[][];
@@ -49,7 +55,7 @@ function fake(opts: {
   generateThrows?: unknown;
 }): AIProvider & { requests: GenerateInput[] } {
   const requests: GenerateInput[] = [];
-  let round = 0;
+  const queue = opts.rounds.flat();
   const base = createMockProvider();
   const answerOf = new Map(
     opts.rounds.flat().map((q) => [q.prompt, q.answer] as const),
@@ -60,7 +66,8 @@ function fake(opts: {
     async *generateCounterProblems(req) {
       requests.push(req);
       if (opts.generateThrows) throw opts.generateThrows;
-      for (const q of opts.rounds[round++] ?? []) yield { value: q, usage };
+      const q = queue.shift();
+      if (q) yield { value: q, usage };
     },
     async solve({ problem }) {
       if (opts.solveThrows) throw new Error("boom");
@@ -124,8 +131,8 @@ describe("問題の生成と検証（BR-45-2）", () => {
     ]);
     expect(problems[0].verification).toMatchObject({
       regenerations: 0,
-      promptVersion: "generate@5",
-      verifierPromptVersion: "solve@4",
+      promptVersion: "generate@6",
+      verifierPromptVersion: "solve@5",
       provider: "mock",
       model: "mock-generate",
       verifierModel: "mock-verify",
@@ -149,7 +156,7 @@ describe("問題の生成と検証（BR-45-2）", () => {
     ]);
   });
 
-  it("検算が合わない問題は出さず、足りない役割だけを1回作り直す", async () => {
+  it("検算が合わない問題は出さず、足りない役割だけを作り直す", async () => {
     const wrong = p({ answer: "2/7" });
     const f = fake({
       rounds: [
@@ -164,10 +171,13 @@ describe("問題の生成と検証（BR-45-2）", () => {
       "2/3 + 1/6 = ?",
       "1/5 + 1/2 = ?",
     ]);
-    expect(problems[2].verification.regenerations).toBe(1);
-    expect(f.requests[1].roles).toEqual(["same-type"]);
+    // 予備が通ったので、落ちた分をその場で埋められる
+    expect(problems[2].verification.regenerations).toBe(0);
+    // 落ちた役割は、ほかを待たずに、題材を変えて作り直し始める
+    expect(f.requests).toHaveLength(5);
+    expect(f.requests[4]).toMatchObject({ roles: ["same-type"], pick: 5 });
     // 作り直しのときは、前に作った問題を避ける
-    expect(f.requests[1].avoid).toContain("1/3 + 1/4 = ?");
+    expect(f.requests[4].avoid).toContain("1/3 + 1/4 = ?");
     expect(meta).toMatchObject({ verified: 3, rejected: 1, regenerated: true });
   });
 
@@ -312,7 +322,8 @@ describe("問題の生成と検証（BR-45-2）", () => {
     });
     const { problems, meta } = await run(f);
     expect(problems).toHaveLength(2);
-    expect(f.requests).toHaveLength(2);
+    // 作る回数には上限がある（3問なら9回・費用の上限）
+    expect(f.requests).toHaveLength(9);
     expect(meta).toMatchObject({ verified: 2, rejected: 2 });
   });
 
@@ -442,7 +453,8 @@ describe("問題の生成と検証（BR-45-2）", () => {
     const err = Object.assign(new Error("x"), { name: "InvalidOutputError" });
     const f = fake({ rounds: [], generateThrows: err });
     await expect(run(f)).rejects.toBe(err);
-    expect(f.requests).toHaveLength(2);
+    // 失敗が続くときは、作り直しをやめる（上限の9回までは呼ばない）
+    expect(f.requests).toHaveLength(7);
   });
 
   it("時間切れなら、そこまでの問題で終え、timedOut を知らせる", async () => {
@@ -451,16 +463,220 @@ describe("問題の生成と検証（BR-45-2）", () => {
     const slow: AIProvider = {
       ...base,
       async solve(req, ctx) {
-        if (req.problem.role === "focus") {
-          ctrl.abort();
-          throw Object.assign(new Error("t"), { name: "AbortError" });
+        if (req.problem.role !== "same-type") {
+          // 止めても返ってこない呼び出し
+          setTimeout(() => ctrl.abort(), 5);
+          return new Promise(() => {});
         }
         return base.solve(req, ctx);
       },
     };
     const { problems, meta } = await run(slow, input, ctrl.signal);
-    expect(problems).toHaveLength(1);
-    expect(meta).toMatchObject({ verified: 1, timedOut: true });
+    expect(problems.map((q) => q.role)).toEqual(["same-type", "same-type"]);
+    expect(meta).toMatchObject({ verified: 2, timedOut: true });
+  });
+});
+
+describe("時間の使い方（Issue 42）", () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** 1回の生成に10秒かかる AI。初めの bad 回は、検証に通らない問題を返す */
+  function slow(bad: number) {
+    let n = 0;
+    const base = createMockProvider();
+    const provider: AIProvider = {
+      ...base,
+      async *generateCounterProblems(req) {
+        const k = ++n;
+        await new Promise((r) => setTimeout(r, 9_600));
+        yield {
+          value: p({
+            role: req.roles[0],
+            prompt: `1/${k + 4} + 1/${k + 5} = ?`,
+            answer: k <= bad ? "1" : `${2 * k + 9}/${(k + 4) * (k + 5)}`,
+          }),
+          usage,
+        };
+      },
+      async solve() {
+        await new Promise((r) => setTimeout(r, 400));
+        return { value: { answer: "", appropriate: true }, usage };
+      },
+    };
+    return provider;
+  }
+
+  async function timed(bad: number) {
+    vi.useFakeTimers();
+    const started = Date.now();
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), GENERATE_TIMEOUT_MS);
+    const at: number[] = [];
+    let meta: unknown;
+    const all = (async () => {
+      for await (const line of runPipeline(slow(bad), input, {
+        requestId: "r",
+        signal: ctrl.signal,
+      })) {
+        if ("problem" in line) at.push(Date.now() - started);
+        else if ("done" in line) meta = line.meta;
+      }
+      return Date.now() - started;
+    })();
+    await vi.advanceTimersByTimeAsync(GENERATE_TIMEOUT_MS + 1_000);
+    return { at, meta, took: await all };
+  }
+
+  it("初めの4問が全部落ちても、時間のうちに3問そろう", async () => {
+    const { at, meta, took } = await timed(4);
+    expect(at).toHaveLength(3);
+    expect(at[0]).toBeLessThanOrEqual(20_000);
+    expect(took).toBeLessThan(30_000);
+    expect(meta).toMatchObject({ verified: 3, rejected: 4, timedOut: false });
+  });
+
+  it("1問だけ落ちたときは、予備で埋めて、作り直しを待たない", async () => {
+    const { took, meta } = await timed(1);
+    expect(took).toBeLessThanOrEqual(10_000);
+    expect(meta).toMatchObject({ verified: 3, rejected: 1 });
+  });
+
+  it("全部落ち続けても、時間切れの前に終わる", async () => {
+    const { at, meta, took } = await timed(99);
+    expect(at).toHaveLength(0);
+    expect(took).toBeLessThan(GENERATE_TIMEOUT_MS);
+    expect(meta).toMatchObject({ verified: 0, rejected: 9 });
+  });
+
+  it("必要な数がそろったら、動いている残りの呼び出しを止める", async () => {
+    let signal: AbortSignal | undefined;
+    const base = createMockProvider();
+    await run({
+      ...base,
+      generateCounterProblems(req, ctx) {
+        signal = ctx.signal;
+        return base.generateCounterProblems(req, ctx);
+      },
+    });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("失敗したエラーの名前を知らせる", async () => {
+    const names: string[] = [];
+    const f = fake({
+      rounds: [],
+      generateThrows: Object.assign(new Error("x"), {
+        name: "ThrottlingException",
+      }),
+    });
+    await expect(async () => {
+      for await (const _ of runPipeline(
+        f,
+        input,
+        { requestId: "r" },
+        { onFail: (n) => names.push(n) },
+      )) {
+        // 1問も出ない
+      }
+    }).rejects.toThrow("x");
+    expect(new Set(names)).toEqual(new Set(["ThrottlingException"]));
+  });
+});
+
+describe("正しい答えを、書き方の違いで落とさない（Issue 42）", () => {
+  const one = async (draft: Partial<ProblemDraft>, solved: string) => {
+    const q = p({ prompt: "もんだい", ...draft });
+    const { problems, reasons } = await run(
+      fake({ rounds: [[q]], answers: { もんだい: solved } }),
+    );
+    return { problem: problems[0], reasons };
+  };
+
+  it.each([
+    ["4時間", "4", "4", "時間"],
+    ["4 時間", "4時間", "4", "時間"],
+    ["24cm²", "24", "24", "cm²"],
+    ["1と2/3 L", "5/3", "1と2/3", "L"],
+  ])(
+    "単位の付いた答え「%s」は、数と単位に分ける",
+    async (raw, solved, answer, unit) => {
+      const { problem } = await one({ answer: raw }, solved);
+      expect(problem).toMatchObject({
+        answer,
+        format: { kind: "numeric", unit },
+      });
+    },
+  );
+
+  it.each(["5x", "9π", "3以上", "4分の", "2√3"])(
+    "「%s」は単位ではないので、数の答えとしては出さない",
+    async (raw) => {
+      const { problem, reasons } = await one({ answer: raw }, raw);
+      expect(problem).toBeUndefined();
+      expect(reasons).toEqual(["invalid_shape"]);
+    },
+  );
+
+  it("作った側に単位がなければ、検証役が付けた単位は外して比べる", async () => {
+    expect((await one({ answer: "4" }, "4時間")).problem?.answer).toBe("4");
+  });
+
+  it("単位や数が違えば、出さない", async () => {
+    expect((await one({ answer: "4時間" }, "240分")).reasons).toEqual([
+      "solver_mismatch",
+    ]);
+    expect((await one({ answer: "4時間" }, "4分")).reasons).toEqual([
+      "solver_mismatch",
+    ]);
+    for (const solved of ["5時間", "4x", "4以上", "4あまり1"])
+      expect((await one({ answer: "4" }, solved)).reasons).toEqual([
+        "solver_mismatch",
+      ]);
+  });
+
+  it.each(["7あまり2", "7 余り 2", "7…2", "7...2"])(
+    "あまりのある答えを「%s」と書いても通る",
+    async (solved) => {
+      const { problem } = await one({ answer: "7 あまり 2" }, solved);
+      expect(problem).toMatchObject({
+        answer: "7あまり2",
+        format: { kind: "text", acceptable: ["7あまり2", "7余り2", "7…2"] },
+      });
+    },
+  );
+
+  it("あまりが違えば、出さない", async () => {
+    expect((await one({ answer: "7あまり2" }, "7あまり1")).reasons).toEqual([
+      "solver_mismatch",
+    ]);
+  });
+
+  it("検証役には、答えの文字の種類だけを伝え、答えは渡さない", async () => {
+    const seen: unknown[] = [];
+    const base = createMockProvider();
+    const answers = ["こうごうせい", "光合成", "goes", "3x+2"];
+    const queue = answers.map((answer, i) =>
+      p({
+        prompt: `もんだい${"あいうえ"[i]}`,
+        answer,
+        format: { kind: "text", acceptable: [answer] },
+      }),
+    );
+    await run({
+      ...base,
+      async *generateCounterProblems() {
+        const value = queue.shift();
+        if (value) yield { value, usage };
+      },
+      async solve(req) {
+        seen.push(req.writtenIn);
+        expect(JSON.stringify(solvePrompt.user(req))).not.toMatch(
+          /こうごうせい|光合成|goes|3x/,
+        );
+        return { value: { answer: "", appropriate: true }, usage };
+      },
+    });
+    expect(seen).toEqual(["hiragana", "kanji", "english", undefined]);
   });
 });
 

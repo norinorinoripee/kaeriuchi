@@ -25,7 +25,7 @@ import { SEQ_INDEX } from "./data";
 
 /** アプリに渡す、接続元の番号のヘッダー（server/auth/http.ts の CLIENT_IP_HEADER と同じ） */
 export const CLIENT_IP_HEADER = "x-kaeriuchi-client-ip";
-/** 待ち時間の上限。AI の問題づくり（最長30秒）より長くする */
+/** 待ち時間の上限。AI の問題づくり（最長45秒）より長くする */
 const TIMEOUT = Duration.seconds(60);
 const ENDPOINT = "live";
 

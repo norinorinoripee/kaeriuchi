@@ -3,6 +3,7 @@ import { cookieName, drain, readCookie } from "@/server/auth/http";
 import { getAuth } from "@/server/auth/registry";
 import type { StoredSession } from "@/server/auth/store";
 import { type Config, getConfig } from "@/server/config";
+import { GENERATE_TIMEOUT_MS } from "@/server/problems/pipeline";
 import { getSync } from "@/server/sync/registry";
 import type { SyncService } from "@/server/sync/service";
 
@@ -67,7 +68,7 @@ export const TIMEOUT_MS: Record<AiRoute, number> = {
   analyze: 20_000,
   classify: 10_000,
   /** 生成から検証まで、全部で（U45-PERF-4） */
-  generate: 30_000,
+  generate: GENERATE_TIMEOUT_MS,
   grade: 10_000,
 };
 

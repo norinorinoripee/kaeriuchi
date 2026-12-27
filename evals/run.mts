@@ -21,7 +21,11 @@ import { getProvider } from "@/server/ai/registry";
 import type { MistakeAnalysis, Subject } from "@/server/ai/schemas";
 import { estimateCostJpy } from "@/server/ai/telemetry";
 import { bedrockModels, bedrockReasoning, parseConfig } from "@/server/config";
-import { MIN_PROBLEMS, runPipeline } from "@/server/problems/pipeline";
+import {
+  GENERATE_TIMEOUT_MS,
+  MIN_PROBLEMS,
+  runPipeline,
+} from "@/server/problems/pipeline";
 import type { Grade } from "@/shared/constants";
 
 const { values } = parseArgs({
@@ -209,7 +213,7 @@ async function runGenerate(): Promise<{
         },
         {
           requestId: `eval-${s.id}`,
-          signal: AbortSignal.timeout(30_000),
+          signal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
           onInvalid: (w) => invalid.push(w),
         },
         {
@@ -217,6 +221,7 @@ async function runGenerate(): Promise<{
             cost += estimateCostJpy(u) || 0;
           },
           onReject: (r) => reasons.push(r),
+          onFail: (name) => reasons.push(`failed:${name}`),
         },
       )) {
         if ("problem" in line) {

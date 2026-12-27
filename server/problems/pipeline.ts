@@ -1,4 +1,4 @@
-import { gradeNumber } from "@/domain/battle/grading";
+import { gradeNumber, parseNumber } from "@/domain/battle/grading";
 import {
   normalizeText,
   normalizeWords,
@@ -10,6 +10,7 @@ import type {
   CallContext,
   GenerateInput,
   Usage,
+  WrittenIn,
 } from "@/server/ai/provider";
 import { cleanRuby } from "@/server/ai/ruby";
 import type {
@@ -24,8 +25,11 @@ import { evaluateProblem } from "./verify/arith";
 
 /**
  * 問題の生成と検証（U4、business-logic-model.md §4、BR-45-2・3）。
- * 生成 → 安全のチェック → 検証（検算・検証役の AI） → 通った問題だけを1問ずつ返す。
- * 足りなければ1回だけ作り直す。検証していない問題は、絶対に返さない。
+ * 生成 → 安全のチェック → 検証（検算・検証役の AI） → 通った問題だけを1問ずつ返す。検証していない問題は、絶対に返さない。
+ *
+ * 1問ずつ別々に、同時に作る。落ちたら、ほかの問題を待たずにすぐ作り直す
+ * （1回に5〜13秒かかり、全部そろうのを待ってから作り直すと時間切れになるため・Issue 42）。
+ * 初めから予備を1問多く作り、必要な数がそろったら残りは止める。
  */
 
 export const ROLES: Record<"first" | "revisit", ProblemRole[]> = {
@@ -59,7 +63,19 @@ export interface PipelineHooks {
   onUsage?: (role: "generate" | "verify", usage: Usage) => void;
   /** 落とした問題の理由（中身は渡さない） */
   onReject?: (reason: RejectReason) => void;
+  /** 生成の呼び出しが失敗したとき、エラーの種類の名前 */
+  onFail?: (name: string) => void;
 }
+
+/** 生成から検証まで、全部での時間切れ（U45-PERF-4） */
+export const GENERATE_TIMEOUT_MS = 45_000;
+
+/** 予備に作る数 */
+const SPARES = 1;
+/** 1問あたり、作ってよい回数の平均（3問なら9回まで。費用の上限） */
+const CALLS_PER_PROBLEM = 3;
+/** 呼び出しがこの回数失敗したら、もう作り直さない（権限がない・混み合っている など） */
+const MAX_FAILURES = 4;
 
 /** 問題の形の中で、矛盾がないか（AI に聞かずに確かめられること） */
 function shapeOk(p: ProblemDraft): boolean {
@@ -146,9 +162,71 @@ const isGarbled = (s: string) =>
   s.includes("\uFFFD") ||
   (s.match(/\p{Script=Han}/gu) ?? []).some((c) => !JAPANESE_HAN.has(c));
 
+const REMAINDER = /(\d+)\s*(?:あまり|余り|…|\.{3})\s*(\d+)/;
+
+/**
+ * 正しいのに形だけで落ちてしまう数の答えを、アプリの形に直す（値は変えない。正しいかは、このあと検証する）。
+ * - 「x = 6」→「6」
+ * - 「7あまり2」→ 短い文の答えにする（1つの数では表せないため）
+ * - 「4時間」→「4」と、単位「時間」
+ */
+function tidyNumeric(p: ProblemDraft): ProblemDraft {
+  if (p.format.kind !== "numeric") return p;
+  const answer = bareNumber(p.answer).trim();
+  const rem = REMAINDER.exec(answer);
+  if (rem && rem[0] === answer) {
+    const [, q, r] = rem;
+    return {
+      ...p,
+      answer: `${q}あまり${r}`,
+      format: {
+        kind: "text",
+        acceptable: [`${q}あまり${r}`, `${q}余り${r}`, `${q}…${r}`],
+      },
+    };
+  }
+  if (parseNumber(answer, p.format.unit)) return { ...p, answer };
+  const [value, unit] = splitUnit(answer);
+  if (!unit || unit.length > 20 || !parseNumber(value)) return { ...p, answer };
+  return { ...p, answer: value, format: { ...p.format, unit } };
+}
+
+/** 単位とみなすもの。「5x」「9π」の文字や「3以上」は、答えの一部なので分けない */
+const UNIT =
+  /^(?:[mck]?m[23]?|[mk]?g|t|[mdk]?l|ha|%|°c?|km\/h|m\/s|(?!.*(?:以上|以下|未満|より|あま|余|の))[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+)$/iu;
+
+/** 後ろに付いた単位を分ける（「4 時間」→「4」「時間」）。単位がなければ、そのまま返す */
+function splitUnit(s: string): [string, string] {
+  const m = /^(-?\d+(?:\.\d+|\/\d+)?(?:(?:と|\s+)\d+\/\d+)?)\s*(\D.*)$/u.exec(
+    s,
+  );
+  if (!m || !UNIT.test(m[2])) return [s, ""];
+  return [m[1], m[2].replace(/m2$/, "m²").replace(/m3$/, "m³")];
+}
+
+/** 検証役に伝える、短い文の答えの文字の種類（答えそのものは渡さない） */
+function writtenIn(p: ProblemDraft): WrittenIn | undefined {
+  if (p.format.kind !== "text") return undefined;
+  const s = p.answer.normalize("NFKC").trim();
+  if (/^[\u3041-\u3096ー\s]+$/.test(s)) return "hiragana";
+  if (/\p{Script=Han}/u.test(s)) return "kanji";
+  if (/^[a-z][a-z' -]*$/i.test(s)) return "english";
+  return undefined;
+}
+
+/** あまりの書き方（「7…2」「7余り2」）をそろえる */
+const sameRemainder = (s: string) =>
+  normalizeText(s.normalize("NFKC").replace(REMAINDER, "$1あまり$2"));
+
 /** 「x = 6」の「x =」を外す（方程式の答えは数だけで比べる） */
 const bareNumber = (s: string) =>
   s.normalize("NFKC").replace(/^\s*[a-z]\s*=\s*/i, "");
+
+/** 数の答えが同じか。作った側が単位を書いていないときだけ、検証役が付けた単位を外して比べる */
+function numericSame(solved: string, answer: string, unit?: string): boolean {
+  if (gradeNumber(solved, answer, { unit })) return true;
+  return !unit && gradeNumber(splitUnit(solved)[0], answer);
+}
 
 /** 検証役の答えが、作った側の答えと同じか */
 function sameAnswer(p: ProblemDraft, solved: string): boolean {
@@ -156,7 +234,7 @@ function sameAnswer(p: ProblemDraft, solved: string): boolean {
   const f = p.format;
   switch (f.kind) {
     case "numeric":
-      return gradeNumber(bareNumber(solved), p.answer, { unit: f.unit });
+      return numericSame(bareNumber(solved).trim(), p.answer, f.unit);
     case "choice":
       return (
         f.options.some((o) => normalizeText(o) === normalizeText(solved)) &&
@@ -167,7 +245,7 @@ function sameAnswer(p: ProblemDraft, solved: string): boolean {
     case "text":
       // 別の書き方の一覧（acceptable）とだけ合うときは、画面に出す答えのほうが
       // 間違っていることがあるため、通さない
-      return normalizeText(solved) === normalizeText(p.answer);
+      return sameRemainder(solved) === sameRemainder(p.answer);
     case "self-check":
       return normalizeText(solved) === normalizeText(p.answer);
   }
@@ -190,7 +268,6 @@ export async function* runPipeline(
   const missing = [...roles];
   let verified = 0;
   let rejected = 0;
-  let timedOut = false;
   let regenerated = false;
   let lastError: unknown;
   const reject = (reason: RejectReason) => {
@@ -198,6 +275,12 @@ export async function* runPipeline(
     hooks.onReject?.(reason);
   };
   const aborted = () => ctx.signal?.aborted === true;
+  // 時間切れか、必要な数がそろったら、動いている呼び出しをすべて止める
+  const enough = new AbortController();
+  const signal = ctx.signal
+    ? AbortSignal.any([ctx.signal, enough.signal])
+    : enough.signal;
+  const callCtx: CallContext = { ...ctx, signal };
 
   async function verify(
     raw: ProblemDraft,
@@ -232,11 +315,11 @@ export async function* runPipeline(
     let solved: Awaited<ReturnType<AIProvider["solve"]>>;
     try {
       solved = await provider.solve(
-        { problem: shown, grade: input.grade },
-        ctx,
+        { problem: shown, grade: input.grade, writtenIn: writtenIn(draft) },
+        callCtx,
       );
     } catch (e) {
-      if (aborted()) throw e;
+      if (signal.aborted) throw e;
       reject("solver_error");
       return null;
     }
@@ -263,59 +346,107 @@ export async function* runPipeline(
     };
   }
 
-  for (let round = 0; round < 2 && missing.length > 0 && !aborted(); round++) {
-    if (round > 0) regenerated = true;
+  /** 1問だけ作って、確かめる。だめなら null */
+  async function makeOne(
+    role: ProblemRole,
+    pick: number | undefined,
+    regenerations: number,
+  ): Promise<VerifiedProblem | null> {
     const request: GenerateInput = {
       analysis: input.analysis,
       grade: input.grade,
-      roles: [...missing],
+      roles: [role],
       mode: input.mode,
       avoid: [...seen],
+      ...(pick ? { pick } : {}),
     };
-    const passed: ProblemRole[] = [];
-    try {
-      for await (const {
-        value: made,
-        usage,
-      } of provider.generateCounterProblems(request, ctx)) {
-        hooks.onUsage?.("generate", usage);
-        const value =
-          made.format.kind === "numeric"
-            ? { ...made, answer: bareNumber(made.answer) }
-            : made;
-        seen.push(value.prompt);
-        if (isGarbled(visibleText(value))) {
-          reject("garbled");
-          continue;
-        }
-        if (underspecified(value, input.analysis.mistakeTypeId)) {
-          reject("underspecified");
-          continue;
-        }
-        const keys = sameProblemKeys(subject, value.prompt, value.answer);
-        if (keys.some((k) => used.has(k))) {
-          reject("duplicate");
-          continue;
-        }
-        for (const k of keys) used.add(k);
-        const ok = await verify(value, usage.model, round);
-        if (ok) {
-          verified++;
-          passed.push(value.role);
-          yield { problem: ok };
-        }
+    for await (const { value: made, usage } of provider.generateCounterProblems(
+      request,
+      callCtx,
+    )) {
+      hooks.onUsage?.("generate", usage);
+      const value = tidyNumeric(made);
+      seen.push(value.prompt);
+      if (isGarbled(visibleText(value))) {
+        reject("garbled");
+        return null;
       }
-    } catch (e) {
-      lastError = e;
-      if (aborted()) timedOut = true;
+      if (underspecified(value, input.analysis.mistakeTypeId)) {
+        reject("underspecified");
+        return null;
+      }
+      const keys = sameProblemKeys(subject, value.prompt, value.answer);
+      if (keys.some((k) => used.has(k))) {
+        reject("duplicate");
+        return null;
+      }
+      for (const k of keys) used.add(k);
+      return verify(value, usage.model, regenerations);
     }
-    // 同じ役割が2回通ることもあるので、通った分だけ取り除く
-    for (const role of passed) {
-      const i = missing.indexOf(role);
-      if (i >= 0) missing.splice(i, 1);
-    }
+    return null;
   }
-  if (aborted()) timedOut = true;
+
+  type Attempt = { id: number; role: ProblemRole; regenerations: number };
+  type Outcome = Attempt & { problem?: VerifiedProblem; error?: unknown };
+  const running = new Map<number, Promise<Outcome>>();
+  const maxCalls = roles.length * CALLS_PER_PROBLEM;
+  let calls = 0;
+  let failures = 0;
+  const start = (role: ProblemRole, regenerations: number) => {
+    const id = calls++;
+    // 初めの3つは役割ごとの決まった題材。予備と作り直しは、4〜6番目の題材を順に使う
+    const pick = id < roles.length ? undefined : 4 + ((id - roles.length) % 3);
+    const attempt: Attempt = { id, role, regenerations };
+    running.set(
+      id,
+      makeOne(role, pick, regenerations).then(
+        (problem) => ({ ...attempt, problem: problem ?? undefined }),
+        (error: unknown) => ({ ...attempt, error }),
+      ),
+    );
+  };
+  // AI の側がすぐに止まらなくても、時間切れになったら待たずに終える
+  const stopped = new Promise<undefined>((resolve) => {
+    if (aborted()) resolve(undefined);
+    ctx.signal?.addEventListener("abort", () => resolve(undefined), {
+      once: true,
+    });
+  });
+
+  try {
+    for (const role of roles) start(role, 0);
+    for (let i = 0; i < SPARES; i++) start(roles[i], 0);
+    while (missing.length > 0 && running.size > 0) {
+      const r = await Promise.race([...running.values(), stopped]);
+      if (!r) break;
+      running.delete(r.id);
+      if (r.problem) {
+        verified++;
+        // 予備が通ったときは、まだ足りない役割の代わりにする
+        const i = missing.indexOf(r.role);
+        missing.splice(i >= 0 ? i : missing.length - 1, 1);
+        yield { problem: r.problem };
+        continue;
+      }
+      if (aborted()) break;
+      if (r.error) {
+        failures++;
+        lastError = r.error;
+        hooks.onFail?.((r.error as { name?: string }).name ?? "Error");
+      }
+      if (calls < maxCalls && failures < MAX_FAILURES) {
+        regenerated = true;
+        start(
+          missing.includes(r.role) ? r.role : missing[0],
+          r.regenerations + 1,
+        );
+      }
+    }
+  } finally {
+    enough.abort();
+  }
+  // 必要な数がそろったあとの時間切れは、数えない
+  const timedOut = aborted() && missing.length > 0;
 
   // 1問も作れず、AI の呼び出しが失敗していたなら、そのエラーを伝える
   if (verified === 0 && lastError && !timedOut) throw lastError;
