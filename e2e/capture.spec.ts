@@ -142,6 +142,9 @@ test("テストの写真から、囲んだ2問をまとめて登録できる。�
   await expect(
     page.getByRole("heading", { name: "まちがえた もんだいを かこもう" }),
   ).toBeVisible();
+  await expect(
+    page.getByText("1つの わくに 1もんずつ かこんでね", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: /つぎへ/ })).toBeDisabled();
 
   // 2つ囲む（下の段を先に囲んでも、確認は上から）

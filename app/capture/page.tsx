@@ -454,10 +454,13 @@ function Capture({ child }: { child: ChildProfile }) {
         <ReadAloud
           text={
             step === "frame"
-              ? "まちがえた もんだいを ゆびで なぞって しかくで かこんでね。なんもんでも いいよ。"
+              ? "まちがえた もんだいを ゆびで なぞって しかくで かこんでね。1つの わくに 1もんずつだよ。いくつか あるときは、わくを ふやしてね。"
               : "なまえや がっこうの なまえが わくの なかに あったら、かくすペンで ぬってね。なければ そのまま おくってね。"
           }
         />
+        {step === "frame" ? (
+          <p className="font-bold">1つの わくに 1もんずつ かこんでね</p>
+        ) : null}
         <p className="text-sm">
           {step === "frame"
             ? `ゆびで なぞると わくが できるよ。2ほんの ゆびで おおきく できるよ（${frames.length} / ${maxFrames}）`
