@@ -1437,6 +1437,14 @@ exports[`β版の構成 > スナップショット：mail 1`] = `
         "Ref": "Config57D1D894",
       },
     },
+    "ExportsOutputRefForward9800F3B246FC38B1": {
+      "Export": {
+        "Name": "KaeriuchiBeta-Mail:ExportsOutputRefForward9800F3B246FC38B1",
+      },
+      "Value": {
+        "Ref": "Forward9800F3B2",
+      },
+    },
     "ExportsOutputRefIdentity2D60E2CC5A4E614E": {
       "Export": {
         "Name": "KaeriuchiBeta-Mail:ExportsOutputRefIdentity2D60E2CC5A4E614E",
@@ -1454,6 +1462,132 @@ exports[`β版の構成 > スナップショット：mail 1`] = `
     },
   },
   "Resources": {
+    "Activate93FB6451": {
+      "DependsOn": [
+        "ActivateServiceRoleDefaultPolicyF0F14ADB",
+        "ActivateServiceRole1DF8DB88",
+      ],
+      "Properties": {
+        "Architectures": [
+          "arm64",
+        ],
+        "Code": {
+          "S3Bucket": "cdk-hnb659fds-assets-123456789012-ap-northeast-1",
+          "S3Key": "<hash>.zip",
+        },
+        "Description": "kaeriuchi: start receiving support mail",
+        "Handler": "index.activate",
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "ActivateLogs1318F28A",
+          },
+        },
+        "MemorySize": 256,
+        "Role": {
+          "Fn::GetAtt": [
+            "ActivateServiceRole1DF8DB88",
+            "Arn",
+          ],
+        },
+        "Runtime": "nodejs26.x",
+        "Tags": [
+          {
+            "Key": "app",
+            "Value": "kaeriuchi",
+          },
+          {
+            "Key": "env",
+            "Value": "KaeriuchiBeta",
+          },
+        ],
+        "Timeout": 30,
+      },
+      "Type": "AWS::Lambda::Function",
+    },
+    "ActivateLogs1318F28A": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "RetentionInDays": 30,
+        "Tags": [
+          {
+            "Key": "app",
+            "Value": "kaeriuchi",
+          },
+          {
+            "Key": "env",
+            "Value": "KaeriuchiBeta",
+          },
+        ],
+      },
+      "Type": "AWS::Logs::LogGroup",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "ActivateServiceRole1DF8DB88": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition",
+                },
+                ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+              ],
+            ],
+          },
+        ],
+        "Tags": [
+          {
+            "Key": "app",
+            "Value": "kaeriuchi",
+          },
+          {
+            "Key": "env",
+            "Value": "KaeriuchiBeta",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "ActivateServiceRoleDefaultPolicyF0F14ADB": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "ses:DescribeActiveReceiptRuleSet",
+                "ses:SetActiveReceiptRuleSet",
+              ],
+              "Effect": "Allow",
+              "Resource": "*",
+              "Sid": "SwitchReceiving",
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "ActivateServiceRoleDefaultPolicyF0F14ADB",
+        "Roles": [
+          {
+            "Ref": "ActivateServiceRole1DF8DB88",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Policy",
+    },
     "Config57D1D894": {
       "Properties": {
         "SendingOptions": {
@@ -1495,6 +1629,210 @@ exports[`β版の構成 > スナップショット：mail 1`] = `
         "Type": "TXT",
       },
       "Type": "AWS::Route53::RecordSet",
+    },
+    "Forward9800F3B2": {
+      "DependsOn": [
+        "ForwardServiceRoleDefaultPolicy6ADB9B23",
+        "ForwardServiceRole3E9DF98B",
+      ],
+      "Properties": {
+        "Architectures": [
+          "arm64",
+        ],
+        "Code": {
+          "S3Bucket": "cdk-hnb659fds-assets-123456789012-ap-northeast-1",
+          "S3Key": "<hash>.zip",
+        },
+        "Description": "kaeriuchi: forward support mail to the operator",
+        "Environment": {
+          "Variables": {
+            "FORWARD_TO": "alerts@example.jp",
+            "INBOX_BUCKET": {
+              "Ref": "InboxA8E05DC3",
+            },
+            "INBOX_PREFIX": "inbox/",
+            "SUPPORT_EMAIL": "support@kaeriuchi.example.jp",
+          },
+        },
+        "Handler": "index.forward",
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "ForwardLogs3D2F86DA",
+          },
+        },
+        "MemorySize": 512,
+        "Role": {
+          "Fn::GetAtt": [
+            "ForwardServiceRole3E9DF98B",
+            "Arn",
+          ],
+        },
+        "Runtime": "nodejs26.x",
+        "Tags": [
+          {
+            "Key": "app",
+            "Value": "kaeriuchi",
+          },
+          {
+            "Key": "env",
+            "Value": "KaeriuchiBeta",
+          },
+        ],
+        "Timeout": 60,
+      },
+      "Type": "AWS::Lambda::Function",
+    },
+    "ForwardLogs3D2F86DA": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "RetentionInDays": 30,
+        "Tags": [
+          {
+            "Key": "app",
+            "Value": "kaeriuchi",
+          },
+          {
+            "Key": "env",
+            "Value": "KaeriuchiBeta",
+          },
+        ],
+      },
+      "Type": "AWS::Logs::LogGroup",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "ForwardServiceRole3E9DF98B": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition",
+                },
+                ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+              ],
+            ],
+          },
+        ],
+        "Tags": [
+          {
+            "Key": "app",
+            "Value": "kaeriuchi",
+          },
+          {
+            "Key": "env",
+            "Value": "KaeriuchiBeta",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "ForwardServiceRoleDefaultPolicy6ADB9B23": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "s3:GetObject",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::GetAtt": [
+                        "InboxA8E05DC3",
+                        "Arn",
+                      ],
+                    },
+                    "/inbox/*",
+                  ],
+                ],
+              },
+              "Sid": "ReadSupportMail",
+            },
+            {
+              "Action": "s3:ListBucket",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "InboxA8E05DC3",
+                  "Arn",
+                ],
+              },
+              "Sid": "CountSupportMail",
+            },
+            {
+              "Action": "ses:SendEmail",
+              "Condition": {
+                "ForAllValues:StringEquals": {
+                  "ses:Recipients": [
+                    "alerts@example.jp",
+                  ],
+                },
+                "StringEquals": {
+                  "ses:FromAddress": "support@kaeriuchi.example.jp",
+                },
+              },
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition",
+                      },
+                      ":ses:ap-northeast-1:123456789012:identity/",
+                      {
+                        "Ref": "Identity2D60E2CC",
+                      },
+                    ],
+                  ],
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition",
+                      },
+                      ":ses:ap-northeast-1:123456789012:configuration-set/",
+                      {
+                        "Ref": "Config57D1D894",
+                      },
+                    ],
+                  ],
+                },
+              ],
+              "Sid": "ForwardToOperatorOnly",
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "ForwardServiceRoleDefaultPolicy6ADB9B23",
+        "Roles": [
+          {
+            "Ref": "ForwardServiceRole3E9DF98B",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Policy",
     },
     "Identity2D60E2CC": {
       "Properties": {
@@ -1639,6 +1977,234 @@ exports[`β版の構成 > スナップショット：mail 1`] = `
         "Type": "TXT",
       },
       "Type": "AWS::Route53::RecordSet",
+    },
+    "Inbound": {
+      "Properties": {
+        "RuleSetName": "KaeriuchiBeta-inbound",
+      },
+      "Type": "AWS::SES::ReceiptRuleSet",
+    },
+    "InboxA8E05DC3": {
+      "DeletionPolicy": "RetainExceptOnCreate",
+      "Properties": {
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256",
+              },
+            },
+          ],
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 1,
+              },
+              "ExpirationInDays": 14,
+              "Id": "KeepTwoWeeks",
+              "Status": "Enabled",
+            },
+          ],
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced",
+            },
+          ],
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true,
+        },
+        "Tags": [
+          {
+            "Key": "app",
+            "Value": "kaeriuchi",
+          },
+          {
+            "Key": "env",
+            "Value": "KaeriuchiBeta",
+          },
+        ],
+      },
+      "Type": "AWS::S3::Bucket",
+      "UpdateReplacePolicy": "Retain",
+    },
+    "InboxPolicy63A7501F": {
+      "Properties": {
+        "Bucket": {
+          "Ref": "InboxA8E05DC3",
+        },
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "s3:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false",
+                },
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "InboxA8E05DC3",
+                    "Arn",
+                  ],
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "InboxA8E05DC3",
+                          "Arn",
+                        ],
+                      },
+                      "/*",
+                    ],
+                  ],
+                },
+              ],
+            },
+            {
+              "Action": "s3:PutObject",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": "123456789012",
+                  "aws:SourceArn": "arn:aws:ses:ap-northeast-1:123456789012:receipt-rule-set/KaeriuchiBeta-inbound:receipt-rule/support",
+                },
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ses.amazonaws.com",
+              },
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::GetAtt": [
+                        "InboxA8E05DC3",
+                        "Arn",
+                      ],
+                    },
+                    "/inbox/*",
+                  ],
+                ],
+              },
+              "Sid": "SesPutsSupportMail",
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+      },
+      "Type": "AWS::S3::BucketPolicy",
+    },
+    "Mx9052D311": {
+      "DependsOn": [
+        "Receiving",
+      ],
+      "Properties": {
+        "HostedZoneId": {
+          "Fn::GetStackOutput": {
+            "OutputName": "PublishOutputRefZoneA5DE4B68E71B4681",
+            "Region": "ap-northeast-1",
+            "StackName": "KaeriuchiBeta-Zone",
+          },
+        },
+        "Name": "kaeriuchi.example.jp.",
+        "ResourceRecords": [
+          "10 inbound-smtp.ap-northeast-1.amazonaws.com",
+        ],
+        "TTL": "3600",
+        "Type": "MX",
+      },
+      "Type": "AWS::Route53::RecordSet",
+    },
+    "Receiving": {
+      "DeletionPolicy": "Delete",
+      "DependsOn": [
+        "Activate93FB6451",
+        "ActivateServiceRoleDefaultPolicyF0F14ADB",
+        "ActivateServiceRole1DF8DB88",
+        "SupportRule",
+      ],
+      "Properties": {
+        "RuleSetName": "KaeriuchiBeta-inbound",
+        "ServiceTimeout": "300",
+        "ServiceToken": {
+          "Fn::GetAtt": [
+            "Activate93FB6451",
+            "Arn",
+          ],
+        },
+      },
+      "Type": "AWS::CloudFormation::CustomResource",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "SesCallsForward": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Forward9800F3B2",
+        },
+        "Principal": "ses.amazonaws.com",
+        "SourceAccount": "123456789012",
+        "SourceArn": "arn:aws:ses:ap-northeast-1:123456789012:receipt-rule-set/KaeriuchiBeta-inbound:receipt-rule/support",
+      },
+      "Type": "AWS::Lambda::Permission",
+    },
+    "SupportRule": {
+      "DependsOn": [
+        "InboxPolicy63A7501F",
+        "SesCallsForward",
+      ],
+      "Properties": {
+        "Rule": {
+          "Actions": [
+            {
+              "S3Action": {
+                "BucketName": {
+                  "Ref": "InboxA8E05DC3",
+                },
+                "ObjectKeyPrefix": "inbox/",
+              },
+            },
+            {
+              "LambdaAction": {
+                "FunctionArn": {
+                  "Fn::GetAtt": [
+                    "Forward9800F3B2",
+                    "Arn",
+                  ],
+                },
+                "InvocationType": "Event",
+              },
+            },
+          ],
+          "Enabled": true,
+          "Name": "support",
+          "Recipients": [
+            "support@kaeriuchi.example.jp",
+          ],
+          "ScanEnabled": true,
+          "TlsPolicy": "Require",
+        },
+        "RuleSetName": {
+          "Ref": "Inbound",
+        },
+      },
+      "Type": "AWS::SES::ReceiptRule",
     },
   },
   "Rules": {
@@ -1898,6 +2464,43 @@ exports[`β版の構成 > スナップショット：ops 1`] = `
             "Name": "FunctionName",
             "Value": {
               "Fn::ImportValue": "KaeriuchiBeta-App:ExportsOutputRefPurgeA5E825D95BF9EC54",
+            },
+          },
+        ],
+        "EvaluationPeriods": 1,
+        "MetricName": "Errors",
+        "Namespace": "AWS/Lambda",
+        "Period": 3600,
+        "Statistic": "Sum",
+        "Tags": [
+          {
+            "Key": "app",
+            "Value": "kaeriuchi",
+          },
+          {
+            "Key": "env",
+            "Value": "KaeriuchiBeta",
+          },
+        ],
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching",
+      },
+      "Type": "AWS::CloudWatch::Alarm",
+    },
+    "SupportMailFailedD218BE40": {
+      "Properties": {
+        "AlarmActions": [
+          {
+            "Ref": "Alarms04B5A0BF",
+          },
+        ],
+        "AlarmDescription": "問い合わせのメールを転送できなかった（もとのメールは S3 に14日残る・docs/deploy.md）",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Fn::ImportValue": "KaeriuchiBeta-Mail:ExportsOutputRefForward9800F3B246FC38B1",
             },
           },
         ],

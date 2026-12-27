@@ -40,6 +40,8 @@ export interface EnvConfig {
   code: { key: string; versionId: string };
   /** 毎日の削除のプログラムがあるフォルダ（build/purge） */
   purgeDir: string;
+  /** 問い合わせのメールを転送するプログラムがあるフォルダ（build/support） */
+  supportDir: string;
   /** 消す前だけ true。データの表などの「消せない設定」を外す（scripts/deploy-beta.mjs の destroy） */
   allowDestroy: boolean;
 }
@@ -104,6 +106,7 @@ export function betaConfigFromEnv(
       versionId: env.KAERIUCHI_CODE_VERSION_ID?.trim() || "bootstrap",
     },
     purgeDir: env.KAERIUCHI_PURGE_DIR?.trim() || "test/fixture",
+    supportDir: env.KAERIUCHI_SUPPORT_DIR?.trim() || "test/fixture",
     allowDestroy: env.KAERIUCHI_ALLOW_DESTROY === "true",
   };
   // いまの認証情報（AWS_PROFILE）のアカウントが、指定したアカウントと違えば止める（社用と個人用の取り違えを防ぐ）。
