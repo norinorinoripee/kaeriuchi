@@ -142,6 +142,9 @@ test("テストの写真から、囲んだ2問をまとめて登録できる。�
   await expect(
     page.getByRole("heading", { name: "まちがえた もんだいを かこもう" }),
   ).toBeVisible();
+  await expect(
+    page.getByText("1つの わくに 1もんずつ かこんでね", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: /つぎへ/ })).toBeDisabled();
 
   // 2つ囲む（下の段を先に囲んでも、確認は上から）
@@ -219,6 +222,71 @@ test("テストの写真から、囲んだ2問をまとめて登録できる。�
       .filter({ hasText: "まだ たおしていない ミスモン" })
       .getByRole("listitem"),
   ).toHaveCount(2);
+});
+
+test("カメラを使っている間にページが止められたら、写真を選ぶ方法を案内する（メモリの少ない Android）", async ({
+  page,
+}) => {
+  await toHome(page);
+  await page.goto("/capture");
+  await page.getByRole("button", { name: "さんすう・すうがく" }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByText("📷 しゃしんを とる").click();
+  await chooser;
+  await page.reload();
+  await expect(page.getByText(/しゃしんが とどかなかったよ/)).toBeVisible();
+  await expect(page.getByText(/^さんすう・すうがく・きょうは/)).toBeVisible();
+
+  // 選べば、そのまま続けられる。もう一度開いても、案内は出ない
+  await page.getByTestId("pick-photo").setInputFiles({
+    name: "test.png",
+    mimeType: "image/png",
+    buffer: makePng(),
+  });
+  await expect(
+    page.getByRole("heading", { name: "まちがえた もんだいを かこもう" }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "なんの テスト？" }),
+  ).toBeVisible();
+});
+
+test("ふつうの読み方で開けない写真は、別の読み方で開く。それでもだめなら知らせる", async ({
+  page,
+}) => {
+  await toHome(page);
+  await page.goto("/capture");
+  await page.getByRole("button", { name: "わからない" }).click();
+  // メモリが足りずに失敗したことにする
+  await page.evaluate(() => {
+    window.createImageBitmap = () => Promise.reject(new Error("memory"));
+  });
+  await page.getByTestId("pick-photo").setInputFiles({
+    name: "test.png",
+    mimeType: "image/png",
+    buffer: makePng(),
+  });
+  await expect(
+    page.getByRole("heading", { name: "まちがえた もんだいを かこもう" }),
+  ).toBeVisible();
+  const canvas = page.getByTestId("frame-editor").locator("canvas");
+  expect(
+    await canvas.evaluate((c: HTMLCanvasElement) => [
+      c.width,
+      c.height,
+      c.getContext("2d")?.getImageData(400, 45, 1, 1).data[0],
+    ]),
+  ).toEqual([W, H, 170]);
+
+  // 読めない写真は、わかる文で知らせる
+  await page.getByRole("button", { name: "とりなおす" }).click();
+  await page.getByTestId("pick-photo").setInputFiles({
+    name: "broken.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from("broken"),
+  });
+  await expect(page.getByText(/この しゃしんは よめなかったよ/)).toBeVisible();
 });
 
 test.describe("読み取りの失敗", () => {

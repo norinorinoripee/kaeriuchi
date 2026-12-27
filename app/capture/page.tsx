@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, analyzeImage, classify } from "@/client/ai/api";
 import { mistakeType } from "@/client/ai/catalog";
 import { prepareProblems } from "@/client/ai/prepare";
+import {
+  backFromCamera,
+  leaveForCamera,
+  lostCameraTrip,
+} from "@/client/capture/camera-trip";
 import { type Crop, exportFrame } from "@/client/capture/export";
 import {
   discardPhoto,
@@ -113,6 +118,19 @@ function Capture({ child }: { child: ChildProfile }) {
   // 画面を離れるときに捨てる
   useEffect(() => discardAll, [discardAll]);
 
+  // カメラを使っている間にページが止められ、読み直されたとき（メモリの少ない Android）
+  useEffect(() => {
+    const lost = lostCameraTrip();
+    if (lost) {
+      setSubject(lost.subject);
+      setStep("pick");
+      setError(
+        "しゃしんが とどかなかったよ。スマホの カメラで とってから、「しゃしんを えらぶ」を おしてね",
+      );
+    }
+    return backFromCamera;
+  }, []);
+
   // 裏に回って 10分たったら捨てる
   useEffect(() => {
     const onVis = () => {
@@ -137,6 +155,7 @@ function Capture({ child }: { child: ChildProfile }) {
   const maxFrames = Math.min(MAX_FRAMES, left ?? 0);
 
   const onFile = async (file: File | undefined) => {
+    backFromCamera();
     if (!file) return;
     setError(undefined);
     discardAll();
@@ -382,6 +401,7 @@ function Capture({ child }: { child: ChildProfile }) {
             accept="image/*"
             capture="environment"
             className="sr-only"
+            onClick={() => leaveForCamera(subject)}
             onChange={(e) => {
               onFile(e.target.files?.[0]);
               e.target.value = "";
@@ -454,10 +474,13 @@ function Capture({ child }: { child: ChildProfile }) {
         <ReadAloud
           text={
             step === "frame"
-              ? "まちがえた もんだいを ゆびで なぞって しかくで かこんでね。なんもんでも いいよ。"
+              ? "まちがえた もんだいを ゆびで なぞって しかくで かこんでね。1つの わくに 1もんずつだよ。いくつか あるときは、わくを ふやしてね。"
               : "なまえや がっこうの なまえが わくの なかに あったら、かくすペンで ぬってね。なければ そのまま おくってね。"
           }
         />
+        {step === "frame" ? (
+          <p className="font-bold">1つの わくに 1もんずつ かこんでね</p>
+        ) : null}
         <p className="text-sm">
           {step === "frame"
             ? `ゆびで なぞると わくが できるよ。2ほんの ゆびで おおきく できるよ（${frames.length} / ${maxFrames}）`
