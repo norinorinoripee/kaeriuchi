@@ -401,6 +401,7 @@ describe("β版の構成", () => {
         Statement: Match.arrayWith([
           Match.objectLike({
             Sid: "ForwardToOperatorOnly",
+            Action: ["ses:SendEmail", "ses:SendRawEmail"],
             Condition: {
               StringEquals: {
                 "ses:FromAddress": "support@kaeriuchi.example.jp",

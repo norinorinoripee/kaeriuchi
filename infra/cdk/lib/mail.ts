@@ -126,7 +126,8 @@ export class MailStack extends Stack {
       // 送れるのは、support@ から運営者へだけ
       new iam.PolicyStatement({
         sid: "ForwardToOperatorOnly",
-        actions: ["ses:SendEmail"],
+        // ヘッダーごと組み立てたメール（Raw）を送るには、SendRawEmail の許可も要る
+        actions: ["ses:SendEmail", "ses:SendRawEmail"],
         resources: [
           this.identity.emailIdentityArn,
           this.formatArn({

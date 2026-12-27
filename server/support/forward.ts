@@ -11,6 +11,7 @@ export interface Incoming {
 
 export interface ForwardDeps {
   support: string;
+  to: string;
   /** 受け取ったメールの、届いた時刻の一覧。多すぎて数えきれなければ null */
   receivedTimes(): Promise<number[] | null>;
   read(messageId: string): Promise<Uint8Array>;
@@ -34,6 +35,7 @@ export async function forward(
   await deps.send(
     forwardedMessage(await deps.read(mail.messageId), {
       support: deps.support,
+      to: deps.to,
       verdicts: mail.verdicts,
     }),
   );
