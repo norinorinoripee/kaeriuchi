@@ -420,6 +420,29 @@ describe("β版の構成", () => {
     });
   });
 
+  it("AI の呼び出しの記録：30日で消える。書けるのは Bedrock だけで、アプリは読めない", () => {
+    t.ops.hasResourceProperties("AWS::Logs::LogGroup", {
+      LogGroupName: "/KaeriuchiBeta/ai-calls",
+      RetentionInDays: 30,
+    });
+    t.ops.hasResourceProperties("AWS::IAM::Role", {
+      AssumeRolePolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Principal: { Service: "bedrock.amazonaws.com" },
+            Condition: Match.objectLike({
+              StringEquals: { "aws:SourceAccount": "123456789012" },
+            }),
+          }),
+        ],
+      },
+    });
+    t.ops.resourceCountIs("AWS::CloudFormation::CustomResource", 1);
+    expect(JSON.stringify(t.app.toJSON())).not.toMatch(
+      /logs:(GetLogEvents|FilterLogEvents|StartQuery)/,
+    );
+  });
+
   it("費用は月 20 USD（約3,000円）で知らせる", () => {
     t.ops.hasResourceProperties("AWS::Budgets::Budget", {
       Budget: Match.objectLike({

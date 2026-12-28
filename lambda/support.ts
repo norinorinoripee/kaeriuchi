@@ -11,6 +11,7 @@ import {
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { setReceiving } from "@/server/support/activate";
 import { forward as forwardMail } from "@/server/support/forward";
+import { answer, type CloudFormationEvent } from "./cloudformation";
 
 /**
  * 問い合わせのメール（infra/cdk/lib/mail.ts）。
@@ -92,42 +93,18 @@ export async function forward(event: ReceiptEvent) {
   }
 }
 
-export interface CloudFormationEvent {
-  RequestType: "Create" | "Update" | "Delete";
-  ResponseURL: string;
-  StackId: string;
-  RequestId: string;
-  LogicalResourceId: string;
-  ResourceProperties: { RuleSetName: string };
-}
-
-export async function activate(event: CloudFormationEvent) {
+export async function activate(
+  event: CloudFormationEvent<{ RuleSetName: string }>,
+) {
   const ses = new SESClient({});
-  const name = event.ResourceProperties.RuleSetName;
-  let failed: string | undefined;
-  try {
-    await setReceiving(event.RequestType, name, {
+  await answer(event, "receiving", () =>
+    setReceiving(event.RequestType, event.ResourceProperties.RuleSetName, {
       active: async () =>
         (await ses.send(new DescribeActiveReceiptRuleSetCommand({}))).Metadata
           ?.Name,
       use: async (RuleSetName) => {
         await ses.send(new SetActiveReceiptRuleSetCommand({ RuleSetName }));
       },
-    });
-  } catch (e) {
-    failed = e instanceof Error ? e.message : "受け取りを始められませんでした";
-  }
-  // CloudFormation は、この返事が来るまで待つ
-  const res = await fetch(event.ResponseURL, {
-    method: "PUT",
-    body: JSON.stringify({
-      Status: failed ? "FAILED" : "SUCCESS",
-      Reason: failed,
-      PhysicalResourceId: "receiving",
-      StackId: event.StackId,
-      RequestId: event.RequestId,
-      LogicalResourceId: event.LogicalResourceId,
     }),
-  });
-  if (!res.ok) throw new Error(`返事を送れませんでした（${res.status}）`);
+  );
 }
