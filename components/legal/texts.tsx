@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 /**
- * 同意の文とプライバシーポリシーの文（1.0.0-beta.2・aidlc-docs/construction/legal/consent-privacy-draft.md）。
+ * 同意の文とプライバシーポリシーの文（1.0.0-beta.3・aidlc-docs/construction/legal/consent-privacy-draft.md）。
  * β版は知り合いの家庭だけで使う。誰でも使える形で公開する前に、弁護士の確認を受ける（2026-11-17 に決定）。
  * 運営者の名前と問い合わせのアドレスは、リポジトリに書かず、デプロイのときの設定（OPERATOR_NAME・SUPPORT_EMAIL）から入れる。
  */
@@ -146,6 +146,11 @@ const ROWS: [string, string, string][] = [
     "問題の誤りを直す、品質を測る",
     "最長1年（アカウントを削除したときは一緒に消える）",
   ],
+  [
+    "お問い合わせのメール（メールアドレスと内容）",
+    "お問い合わせに答える",
+    "対応が終わってから最長1年",
+  ],
   ["接続元の IP アドレス", "不正なアクセスを防ぐ（回数の制限）", "1日"],
   [
     "ログインのための値（Cookie）",
@@ -161,7 +166,7 @@ export function PrivacyPolicyText({ operator }: { operator: Operator }) {
     <div className="flex flex-col gap-5 text-sm">
       <p>
         いまは β版です（版
-        1.0.0-beta.2）。誰でも使える形で公開する前に、内容を見直します。
+        1.0.0-beta.3）。誰でも使える形で公開する前に、内容を見直します。
       </p>
       <section className="flex flex-col gap-1">
         <h2 className={h}>1. 運営者</h2>
