@@ -1,15 +1,23 @@
-import { Duration, Stack, type StackProps } from "aws-cdk-lib";
+import {
+  CustomResource,
+  Duration,
+  RemovalPolicy,
+  Stack,
+  type StackProps,
+} from "aws-cdk-lib";
 import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as actions from "aws-cdk-lib/aws-cloudwatch-actions";
-import type * as lambda from "aws-cdk-lib/aws-lambda";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
 import type { Construct } from "constructs";
-import type { EnvConfig } from "./config";
+import { type EnvConfig, REGION } from "./config";
 
 /**
- * Ops：費用の知らせ（AWS Budgets）と、アラーム（メールで知らせる）。
+ * Ops：費用の知らせ（AWS Budgets）・アラーム（メールで知らせる）・AI の呼び出しの記録。
  */
 export class OpsStack extends Stack {
   constructor(
@@ -115,5 +123,79 @@ export class OpsStack extends Stack {
       "問い合わせのメールを転送できなかった（もとのメールは S3 に14日残る・docs/deploy.md）",
       { evaluationPeriods: 1 },
     );
+    this.aiInvocationLogs(config);
+  }
+
+  /**
+   * AI に送った文章と答えを、30日だけ残す（写真は残さない・U2-PRIV-3）。
+   * 設定はアカウントの東京リージョンに1つだけで、CDK の部品にないので、デプロイのときにプログラムで変える
+   */
+  private aiInvocationLogs(config: EnvConfig) {
+    const group = new logs.LogGroup(this, "AiCalls", {
+      logGroupName: `/${config.name}/ai-calls`,
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    const writer = new iam.Role(this, "AiCallsWriter", {
+      description: "kaeriuchi: Bedrock writes its text-only invocation logs",
+      assumedBy: new iam.ServicePrincipal("bedrock.amazonaws.com", {
+        conditions: {
+          StringEquals: { "aws:SourceAccount": this.account },
+          ArnLike: {
+            "aws:SourceArn": `arn:aws:bedrock:${REGION}:${this.account}:*`,
+          },
+        },
+      }),
+    });
+    const stream = `arn:aws:logs:${REGION}:${this.account}:log-group:${group.logGroupName}:log-stream:aws/bedrock/modelinvocations`;
+    writer.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["logs:CreateLogStream", "logs:PutLogEvents"],
+        resources: [stream],
+      }),
+    );
+    const setup = new lambda.Function(this, "AiLogging", {
+      description: "kaeriuchi: keep Bedrock invocation logs text-only",
+      runtime: lambda.Runtime.NODEJS_26_X,
+      architecture: lambda.Architecture.ARM_64,
+      handler: "index.handler",
+      code: lambda.Code.fromAsset(config.aiLoggingDir),
+      memorySize: 256,
+      timeout: Duration.minutes(2),
+      logGroup: new logs.LogGroup(this, "AiLoggingLogs", {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+    });
+    setup.addToRolePolicy(
+      new iam.PolicyStatement({
+        sid: "SetInvocationLogging",
+        actions: [
+          "bedrock:DeleteModelInvocationLoggingConfiguration",
+          "bedrock:GetModelInvocationLoggingConfiguration",
+          "bedrock:PutModelInvocationLoggingConfiguration",
+        ],
+        // アカウントに1つの設定なので、対象をしぼれない
+        resources: ["*"],
+      }),
+    );
+    setup.addToRolePolicy(
+      new iam.PolicyStatement({
+        sid: "HandWriterToBedrockOnly",
+        actions: ["iam:PassRole"],
+        resources: [writer.roleArn],
+        conditions: {
+          StringEquals: { "iam:PassedToService": "bedrock.amazonaws.com" },
+        },
+      }),
+    );
+    new CustomResource(this, "TextOnlyLogging", {
+      serviceToken: setup.functionArn,
+      serviceTimeout: Duration.minutes(5),
+      properties: {
+        LogGroupName: group.logGroupName,
+        RoleArn: writer.roleArn,
+      },
+    }).node.addDependency(setup, writer);
   }
 }

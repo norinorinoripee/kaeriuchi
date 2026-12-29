@@ -3,6 +3,7 @@
  * - build/web.zip：アプリ。Next.js の standalone の出力・静的なファイルと、入口（lambda/web.cjs）
  * - build/purge/index.js：毎日の削除（lambda/purge.ts を1つのファイルにまとめる）
  * - build/support/index.js：問い合わせのメールの転送（lambda/support.ts。同じくまとめる）
+ * - build/ai-logging/index.js：AI の呼び出しの記録の設定（lambda/ai-logging.ts。同じくまとめる）
  *
  * 依存は、つなぎ（シンボリックリンク）のない形で入れておく：
  *   pnpm install --frozen-lockfile --config.node-linker=hoisted
@@ -67,6 +68,7 @@ await build({
   entryPoints: {
     "purge/index": join(ROOT, "lambda/purge.ts"),
     "support/index": join(ROOT, "lambda/support.ts"),
+    "ai-logging/index": join(ROOT, "lambda/ai-logging.ts"),
   },
   outdir: OUT,
   tsconfig: join(ROOT, "tsconfig.json"),
@@ -80,5 +82,5 @@ await build({
   logLevel: "warning",
 });
 console.log(
-  `build/web.zip（${mb.toFixed(1)}MB）と build/purge・build/support を作りました`,
+  `build/web.zip（${mb.toFixed(1)}MB）と build/purge・build/support・build/ai-logging を作りました`,
 );

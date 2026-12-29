@@ -43,9 +43,10 @@ const settings = {
   DYNAMO_RECORDS_TABLE: `records-${id}`,
 };
 
-/** 問い合わせのメール：AWS のかわりの小さなサーバーにつないで、転送と、受け取りの開始を動かす */
-async function checkSupportMail() {
+/** 問い合わせのメールと、AI の呼び出しの記録の設定を、AWS のかわりの小さなサーバーにつないで動かす */
+async function checkOtherFunctions() {
   const seen = [];
+  let logging = {};
   const xml = (body) => `<?xml version="1.0" encoding="UTF-8"?>${body}`;
   const fake = createServer(async (req, res) => {
     const chunks = [];
@@ -58,6 +59,11 @@ async function checkSupportMail() {
       return res.end('{"MessageId":"sent"}');
     }
     if (pathname === "/cloudformation") return res.end();
+    if (pathname === "/logging/modelinvocations") {
+      if (req.method === "PUT") logging = JSON.parse(body);
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify(req.method === "GET" ? logging : {}));
+    }
     if (pathname.endsWith("/inbox/m1"))
       return res.end("From: parent@example.com\r\nSubject: hi\r\n\r\nhelp");
     res.setHeader("content-type", "application/xml");
@@ -107,6 +113,18 @@ async function checkSupportMail() {
     });
     assert(seen.some((s) => /SetActive.*RuleSetName=mine/.test(s.body)));
     assert.equal(JSON.parse(seen.at(-1).body).Status, "SUCCESS");
+
+    const aiLogging = createRequire(import.meta.url)(
+      join(ROOT, "build/ai-logging/index.js"),
+    );
+    await aiLogging.handler({
+      RequestType: "Create",
+      ResponseURL: `${url}/cloudformation`,
+      ResourceProperties: { LogGroupName: "ai", RoleArn: "role" },
+    });
+    assert.equal(JSON.parse(seen.at(-1).body).Status, "SUCCESS");
+    assert.equal(logging.loggingConfig.textDataDeliveryEnabled, true);
+    assert.equal(logging.loggingConfig.imageDataDeliveryEnabled, false);
   } finally {
     fake.closeAllConnections();
     fake.close();
@@ -185,7 +203,7 @@ try {
   );
   assert.deepEqual(await handler(), { records: 1, guardians: 0 });
 
-  await checkSupportMail();
+  await checkOtherFunctions();
   console.log("Lambda に置く形で動きました");
 } finally {
   app.kill();

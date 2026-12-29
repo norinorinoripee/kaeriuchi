@@ -180,9 +180,12 @@ async function deployApp(domain) {
   const zip = join(ROOT, "build", "web.zip");
   const purgeDir = join(ROOT, "build", "purge");
   const supportDir = join(ROOT, "build", "support");
+  const aiLoggingDir = join(ROOT, "build", "ai-logging");
   if (
     !existsSync(zip) ||
-    ![purgeDir, supportDir].every((d) => existsSync(join(d, "index.js")))
+    ![purgeDir, supportDir, aiLoggingDir].every((d) =>
+      existsSync(join(d, "index.js")),
+    )
   )
     fail("先に pnpm build と pnpm build:lambda を実行してください");
 
@@ -208,6 +211,7 @@ async function deployApp(domain) {
     KAERIUCHI_CODE_VERSION_ID: await sendPackage(bucket, key, zip),
     KAERIUCHI_PURGE_DIR: purgeDir,
     KAERIUCHI_SUPPORT_DIR: supportDir,
+    KAERIUCHI_AI_LOGGING_DIR: aiLoggingDir,
   });
   // 3. 構成とアプリ
   await cdkDeploy("Zone", "Cert", "Code", "Mail", "Data", "App", "Ops");
