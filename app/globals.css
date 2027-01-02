@@ -59,6 +59,17 @@ body {
   line-height: 1.7;
 }
 
+/* 紹介ページ（/about）。保護者の画面の青ではなく、アプリの顔になる色で見せる */
+.about {
+  --bg: #fffaf0;
+  --primary: #c2410c;
+  --accent: #0f766e;
+  --radius: 20px;
+  background: var(--bg);
+  /* 日本語を、文節の切れ目で折り返す（使えないブラウザでは、ふつうに折り返す） */
+  word-break: auto-phrase;
+}
+
 /* タッチする部分の最小の大きさ（U1-A11Y-2） */
 .tap {
   min-height: var(--tap);

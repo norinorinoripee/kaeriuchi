@@ -42,5 +42,7 @@ const revision = process.env.GIT_SHA ?? `${Date.now()}`;
 export const { dynamic, dynamicParams, revalidate, generateStaticParams, GET } =
   createSerwistRoute({
     swSrc: "app/sw.ts",
+    // 紹介ページの画像は、アプリを使う端末に前もって入れない
+    globIgnores: ["**/about-*"],
     additionalPrecacheEntries: APP_ROUTES.map((url) => ({ url, revision })),
   });
