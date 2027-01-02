@@ -33,6 +33,7 @@ const OTHER_ROUTES = [
   "parent/devices",
   "consent",
   "privacy",
+  "about",
   "parent",
   "parent/rules",
   "parent/data",

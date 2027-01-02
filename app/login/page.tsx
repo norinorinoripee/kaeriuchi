@@ -121,6 +121,12 @@ export default function Login() {
         子ども用の端末を、番号でつなぐ
       </Link>
       <Link
+        href="/about"
+        className="tap flex items-center justify-center text-sm underline"
+      >
+        はじめての方へ（かえりうちの紹介）
+      </Link>
+      <Link
         href="/privacy"
         className="tap flex items-center justify-center text-sm underline"
       >

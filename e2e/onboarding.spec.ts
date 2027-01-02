@@ -46,6 +46,37 @@ test("プライバシーポリシーは、ログインの前から読める（�
   await expectNoA11yViolations(page);
 });
 
+test("紹介ページは、ログインの前から読めて、検索には出さない", async ({
+  page,
+}) => {
+  await page.goto("/login");
+  await page.getByRole("link", { name: /はじめての方へ/ }).click();
+  await expect(page).toHaveURL(/\/about$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "まちがえた問題と、もう一度たたかおう。",
+  );
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    "noindex, nofollow",
+  );
+  // LINE などに貼ったときの画像が、本当に開ける
+  const og = await page
+    .locator('meta[property="og:image"]')
+    .getAttribute("content");
+  expect((await page.request.get(og ?? "")).status()).toBe(200);
+  // 画像がすべて読み込める
+  for (const img of await page.locator("main img").all()) {
+    await img.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => img.evaluate((e: HTMLImageElement) => e.naturalWidth))
+      .toBeGreaterThan(0);
+  }
+  await expectNoA11yViolations(page);
+
+  await page.getByRole("link", { name: "はじめる" }).first().click();
+  await expect(page).toHaveURL(/\/login$/);
+});
+
 test("本名らしいニックネームは、やさしく確認する（保存は止めない）", async ({
   page,
 }) => {
