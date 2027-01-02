@@ -226,12 +226,24 @@ test("テストの写真から、囲んだ2問をまとめて登録できる。�
 
 test("カメラを使っている間にページが止められたら、写真を選ぶ方法を案内する（メモリの少ない Android）", async ({
   page,
+  browserName,
 }) => {
+  // カメラを許可しなかったことにする
+  await page.addInitScript(() => {
+    if (navigator.mediaDevices)
+      navigator.mediaDevices.getUserMedia = () =>
+        Promise.reject(new DOMException("denied", "NotAllowedError"));
+  });
   await toHome(page);
   await page.goto("/capture");
   await page.getByRole("button", { name: "さんすう・すうがく" }).click();
+  // Android では、画面の中のカメラから切り替えて、スマホのカメラアプリを呼ぶ
+  if (browserName === "chromium") {
+    await page.getByRole("button", { name: "📷 しゃしんを とる" }).click();
+    await expect(page.getByText(/カメラが つかえなかったよ/)).toBeVisible();
+  }
   const chooser = page.waitForEvent("filechooser");
-  await page.getByText("📷 しゃしんを とる").click();
+  await page.getByText(/^📷/).click();
   await chooser;
   await page.reload();
   await expect(page.getByText(/しゃしんが とどかなかったよ/)).toBeVisible();

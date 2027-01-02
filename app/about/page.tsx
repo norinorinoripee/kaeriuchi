@@ -233,6 +233,10 @@ export default function About() {
             は、共有ボタン（□に↑）から「ホーム画面に追加」です。
           </li>
         </ol>
+        <p>
+          Android
+          では、はじめて写真を撮るときに「カメラの許可」を聞かれます。許可すると、アプリの中でそのまま撮れます。
+        </p>
         <LinkButton href="/" className="w-full max-w-sm self-center">
           はじめる
         </LinkButton>
