@@ -1,9 +1,11 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, analyzeImage, classify } from "@/client/ai/api";
 import { mistakeType } from "@/client/ai/catalog";
 import { prepareProblems } from "@/client/ai/prepare";
+import { usesInAppCamera } from "@/client/capture/camera";
 import {
   backFromCamera,
   leaveForCamera,
@@ -34,7 +36,7 @@ import {
 } from "@/components/capture/review-step";
 import { ChildGate } from "@/components/child-gate";
 import { ReadAloud } from "@/components/read-aloud";
-import { Button, ErrorText, LinkButton, Page } from "@/components/ui";
+import { Button, ErrorText, LinkButton, Loading, Page } from "@/components/ui";
 import {
   centerRect,
   type Frame,
@@ -54,6 +56,21 @@ import type { ChildProfile } from "@/shared/schemas";
  * 写真は画面を開いている間だけメモリに置く（U3-PRIV-1）。送るのは枠の中だけ（U3-PRIV-2）。
  */
 
+/** 画面の中のカメラ。使うときだけ読み込む（最初の読み込みの予算を守るため） */
+const CameraView = dynamic(
+  () =>
+    import("@/components/capture/camera-view").catch(() => ({
+      default: CameraMissing,
+    })),
+  { ssr: false, loading: () => <Loading /> },
+);
+
+/** 電波がないなどで、カメラの部品を読み込めなかったとき */
+function CameraMissing({ onFail }: { onFail: () => void }) {
+  useEffect(onFail, [onFail]);
+  return null;
+}
+
 /** 裏に回ってからこれだけたったら、写真を捨てる（U3-PRIV-1） */
 const BACKGROUND_LIMIT_MS = 10 * 60 * 1000;
 const SUBJECTS = Object.keys(SUBJECT_LABELS) as Subject[];
@@ -61,6 +78,7 @@ const SUBJECTS = Object.keys(SUBJECT_LABELS) as Subject[];
 type Step =
   | "subject"
   | "pick"
+  | "camera"
   | "frame"
   | "pen"
   | "sending"
@@ -85,6 +103,8 @@ function Capture({ child }: { child: ChildProfile }) {
   const [error, setError] = useState<string>();
   const photo = useRef<Photo | null>(null);
   const [photoVer, setPhotoVer] = useState(0);
+  /** 画面の中のカメラを使わず、スマホのカメラアプリを呼ぶ（開けなかったとき・子どもが選んだとき） */
+  const [phoneCamera, setPhoneCamera] = useState(false);
   const [frames, setFrames] = useState<Frame[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
@@ -170,6 +190,13 @@ function Capture({ child }: { child: ChildProfile }) {
           : "うまく いかなかったよ。もう一回 ためしてね",
       );
     }
+  };
+
+  /** 画面の中のカメラをやめて、スマホのカメラアプリを呼ぶボタンを出す */
+  const toPhoneCamera = (message?: string) => {
+    setPhoneCamera(true);
+    setError(message);
+    setStep("pick");
   };
 
   const send = async () => {
@@ -372,7 +399,27 @@ function Capture({ child }: { child: ChildProfile }) {
       </Page>
     );
 
-  if (step === "pick")
+  if (step === "camera")
+    return (
+      <CameraView
+        onPhoto={(shot) => {
+          discardAll();
+          photo.current = shot;
+          setPhotoVer((v) => v + 1);
+          setStep("frame");
+        }}
+        onFail={() =>
+          toPhoneCamera(
+            "ここでは カメラが つかえなかったよ。したの ボタンから とるか、しゃしんを えらんでね",
+          )
+        }
+        onPhone={() => toPhoneCamera()}
+        onBack={() => setStep("pick")}
+      />
+    );
+
+  if (step === "pick") {
+    const inApp = !phoneCamera && usesInAppCamera();
     return (
       <Page
         title="テストの しゃしんを とろう"
@@ -394,20 +441,32 @@ function Capture({ child }: { child: ChildProfile }) {
           <li>・あかるい ところで、テストを まっすぐ とってね</li>
           <li>・まちがえた もんだいが ぜんぶ うつるように してね</li>
         </ul>
-        <label className="tap flex cursor-pointer items-center justify-center rounded-[var(--radius)] bg-primary px-6 py-4 text-xl font-bold text-on-primary">
-          📷 しゃしんを とる
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            className="sr-only"
-            onClick={() => leaveForCamera(subject)}
-            onChange={(e) => {
-              onFile(e.target.files?.[0]);
-              e.target.value = "";
+        {inApp ? (
+          <Button
+            className="py-4 text-xl"
+            onClick={() => {
+              setError(undefined);
+              setStep("camera");
             }}
-          />
-        </label>
+          >
+            📷 しゃしんを とる
+          </Button>
+        ) : (
+          <label className="tap flex cursor-pointer items-center justify-center rounded-[var(--radius)] bg-primary px-6 py-4 text-xl font-bold text-on-primary">
+            {phoneCamera ? "📷 スマホの カメラで とる" : "📷 しゃしんを とる"}
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="sr-only"
+              onClick={() => leaveForCamera(subject)}
+              onChange={(e) => {
+                onFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        )}
         <label className="tap flex cursor-pointer items-center justify-center rounded-[var(--radius)] border border-line bg-surface px-6 font-bold">
           🖼️ しゃしんを えらぶ
           <input
@@ -424,6 +483,7 @@ function Capture({ child }: { child: ChildProfile }) {
         <ErrorText>{error}</ErrorText>
       </Page>
     );
+  }
 
   const p = photo.current;
   if ((step === "frame" || step === "pen") && p) {

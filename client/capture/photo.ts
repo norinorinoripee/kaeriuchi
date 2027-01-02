@@ -34,18 +34,32 @@ export async function loadPhoto(
 ): Promise<Photo> {
   const source = await decode(file);
   try {
-    const size = fitWithin(source, maxSide);
-    const canvas = document.createElement("canvas");
-    canvas.width = size.width;
-    canvas.height = size.height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new PhotoError();
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(source.image, 0, 0, size.width, size.height);
-    return { canvas, ...size };
+    return draw(source.image, source, maxSide);
   } finally {
     source.close();
   }
+}
+
+/** 画面の中のカメラ（components/capture/camera-view.tsx）に、いま映っている1枚 */
+export function photoFromVideo(
+  video: HTMLVideoElement,
+  maxSide = PHOTO_MAX_SIDE,
+): Photo {
+  const size = { width: video.videoWidth, height: video.videoHeight };
+  if (!size.width || !size.height) throw new PhotoError();
+  return draw(video, size, maxSide);
+}
+
+function draw(image: CanvasImageSource, from: Size, maxSide: number): Photo {
+  const size = fitWithin(from, maxSide);
+  const canvas = document.createElement("canvas");
+  canvas.width = size.width;
+  canvas.height = size.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new PhotoError();
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(image, 0, 0, size.width, size.height);
+  return { canvas, ...size };
 }
 
 interface Source extends Size {
